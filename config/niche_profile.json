@@ -1,0 +1,17 @@
+{
+  "channel_name": "",
+  "niche": "Roblox Stories",
+  "language": "English",
+  "target_wpm": 165,
+  "max_flat_zone_seconds": 3.0,
+  "visual_cut_interval_seconds": 3.0,
+  "hook_archetypes": ["open_loop", "unexpected_rule", "near_miss", "mystery_object", "social_twist"],
+  "outlier_search_queries": ["Roblox story", "Roblox storytime", "Roblox Brookhaven story", "Roblox roleplay story"],
+  "compliance_rules": [
+    "Create original scripts; do not copy another creator's narration or structure.",
+    "Use only owned, licensed, or permission-authorized visuals and music.",
+    "Clearly label fictional Roblox stories; do not present fiction as real events.",
+    "Review claims, child-safety implications, and platform policies before publishing.",
+    "Do not use deceptive metadata, impersonation, or unlicensed likenesses."
+  ]
+}

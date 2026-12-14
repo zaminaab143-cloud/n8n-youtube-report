@@ -1,0 +1,62 @@
+name: Stage 1 Intelligence
+on:
+  workflow_dispatch:
+    inputs:
+      output:
+        description: Research artifact path
+        required: false
+        default: artifacts/research.json
+      callback:
+        description: Post results to configured n8n callback
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    - cron: '17 10 * * 1'
+permissions:
+  contents: read
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -e .
+      - name: Validate profile
+        run: python -c "from scripts.common import load_profile; print(load_profile()['niche'])"
+      - name: Mine public metadata
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          YTSC_RESEARCH_CALLBACK_URL: ${{ secrets.YTSC_RESEARCH_CALLBACK_URL }}
+          YTSC_CALLBACK_TOKEN: ${{ secrets.YTSC_CALLBACK_TOKEN }}
+          RESEARCH_OUTPUT: ${{ inputs.output || 'artifacts/research.json' }}
+          POST_CALLBACK: ${{ inputs.callback || github.event_name == 'schedule' }}
+        run: |
+          mkdir -p artifacts
+          case "$RESEARCH_OUTPUT" in artifacts/*.json) ;; *) echo 'Output must remain under artifacts/' >&2; exit 2;; esac
+          if [ "$POST_CALLBACK" = "true" ]; then
+            python -m scripts.mine_outliers --output "$RESEARCH_OUTPUT" --callback
+          else
+            python -m scripts.mine_outliers --output "$RESEARCH_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stage1-research
+          path: artifacts/research.json
+          if-no-files-found: warn
+      - name: Report failure when callback is configured
+        if: failure()
+        env:
+          YTSC_RESEARCH_CALLBACK_URL: ${{ secrets.YTSC_RESEARCH_CALLBACK_URL }}
+          YTSC_CALLBACK_TOKEN: ${{ secrets.YTSC_CALLBACK_TOKEN }}
+        run: |
+          if [ -n "$YTSC_RESEARCH_CALLBACK_URL" ]; then
+            python -c 'from scripts.common import post_callback; post_callback({"status":"failed","workflow":"stage1_intel"})'
+          else
+            echo "No callback configured."
+          fi

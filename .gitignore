@@ -1,0 +1,57 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Local data, generated artifacts, user media and exports
+data/
+media/
+exports/
+workspace/
+artifacts/
+*.db
+*.sqlite
+*.sqlite3
+*.mp4
+*.mov
+*.mkv
+*.wav
+*.mp3
+*.flac
+
+# Secrets / local config
+.env
+.env.*
+!.env.example
+client_secret*.json
+*oauth*.json
+service-account*.json
+token.json
+credentials.json
+*.key
+*.pem
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# n8n local exports / data
+*.local.json
+.n8n/
