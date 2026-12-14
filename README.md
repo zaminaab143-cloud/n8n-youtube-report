@@ -6,17 +6,18 @@
 
 ## What works today
 
-- Python package + CLI and lightweight Flask/vanilla-JS studio UI.
+- Python package + CLI and lightweight Flask/vanilla-JS studio UI. Settings can import a local Google OAuth Desktop-client JSON, launch channel authorization, verify the authorized channel identity, and choose local Whisper model/language preferences. Optional account login/signup isolates per-user storage/OAuth tokens for single-node hosted deployments.
 - FFmpeg inspection/cutting/vertical conversion; blur, crop, pad and fill layouts.
 - Optional local Faster-Whisper transcription; deterministic mock engine for offline tests; editable SRT/ASS generation and subtitle rendering.
-- SQLite library, segment list, processing jobs, export records, editable metadata records and approval state.
+- Per-account isolated SQLite library, queue/export records, metadata/approval state, publish attempts/results, analytics snapshots, and artifact manifest. Hosted account mode gives each user separate media, exports, database, and YouTube OAuth-token files.
 - Story/hook/pacing/fact-ledger scripts; niche profile; optional Gemini/Groq API, with a local fictional-story fallback.
-- Optional Edge TTS/Kokoro narration, authorized music mixing, Premiere marker CSV, thumbnail legibility simulation, QA JSON and SRT, sample-relative YouTube metadata research, supplied-data retention comparison.
-- Official YouTube Data API v3 upload and Analytics API v2 client code, behind OAuth and approval checks. Local OAuth uses loopback. API upload path forces private privacy (or a private scheduled upload).
+- Optional Edge TTS/Kokoro narration, authorized music mixing, EBU R128 audio normalization of the final encoded render (default -14 LUFS / -1 dBTP) with post-encode remeasurement and a retained report, Premiere marker CSV, thumbnail legibility simulation, QA JSON and SRT, sample-relative YouTube metadata research, supplied-data retention comparison.
+- Official YouTube Data API v3 uploads and Analytics API v2 retention queries behind OAuth and explicit metadata approval. Uploads start private (or use a scheduled private upload), results are persisted and duplicate completed/in-flight requests are blocked. Analytics snapshots are retained with unavailable data explicitly marked; no metrics are fabricated.
 - Two GitHub Actions workflow files and an importable, inactive n8n workflow with explicit gates, Telegram draft/QA notifications, Google Drive trigger, GitHub dispatch nodes, and a 72-hour Analytics wait (all external credentials must be configured).
 
 ## Important integration limits
 
+- Account mode is an early single-node implementation, not a finished SaaS: signups are not email-verified, and password recovery, account deletion, billing, robust multi-instance abuse controls, and horizontal scaling are absent; basic per-account storage and active-job caps exist. Do not promise production-grade account recovery or abuse protection until those are added.
 - No live API credential is included. OAuth, Google Drive, Telegram, Gemini/Groq, YouTube public research, and Analytics need user-created credentials and setup. Tests use mock/local data only; they do **not** claim a live integration passed.
 - The n8n workflow is imported **inactive** and is not pre-connected to any accounts. Configure its HTTP endpoint base URL and Telegram/Google Drive/GitHub credentials, inspect each branch, and test before activation. It includes webhook gates but is not a substitute for a secure production approval process.
 - Google Drive automation and Telegram notifications/approval cards require you to add the matching n8n credentials and configure folder/chat IDs. The `01_Sources` … `05_Analytics` folders are a recommended organizational structure; the app does not create these in your Drive automatically.
@@ -30,14 +31,16 @@
 python3.11 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
-pip install -e '.[dev]'
-ytsc --help
+pip install -e '.[youtube,whisper]'
+cp .env.example .env
 ytsc serve
+# In Settings, import your Google Desktop OAuth JSON and connect the channel.
+# Select Whisper under Settings, then run: ytsc doctor
 ```
 
-Install FFmpeg on your OS, or rely on the bundled `imageio-ffmpeg` binary. For local speech recognition: `pip install -e '.[whisper]'`; first use downloads the selected model. For thumbnail analysis, media extras: `pip install -e '.[media]'`. For TTS: `pip install -e '.[voice]'`.
+Whisper's model downloads on first use and needs disk/RAM; use `tiny` on lower-resource machines. FFmpeg can use the bundled `imageio-ffmpeg` binary, though a system install is also fine. To install only the core app without YouTube or real transcription, use `pip install -e .`; the UI warns when demo/mock transcription is enabled. For thumbnail tooling: `pip install -e '.[media]'`; for TTS: `pip install -e '.[voice]'`.
 
-Windows and Codespaces details: [INSTALLATION.md](INSTALLATION.md).
+Follow [QUICKSTART_CHANNEL.md](QUICKSTART_CHANNEL.md) for first-time local channel setup and safe private-upload steps. Windows and Codespaces details: [INSTALLATION.md](INSTALLATION.md).
 
 ## CLI examples
 
@@ -55,7 +58,7 @@ Use `--transcriber whisper` in production QA after installing the Whisper extra 
 
 ## Web UI
 
-Run `ytsc serve` and open `http://127.0.0.1:8000`. Keep it bound to localhost unless you add authentication and a trusted reverse proxy. The app is not designed to be exposed to the public internet as-is. The UI has Dashboard, Library, Editor, Caption, Metadata, Queue, Exports, Settings. Import by local path (path is read by the machine running the app) or upload a file. In Exports, edit and approve the metadata draft; the YouTube action is a separate click and starts private.
+Run `ytsc serve` and open `http://127.0.0.1:8000`. Non-loopback binds require account mode, a session-signing secret, secure cookies, public-deployment mode, and a trusted TLS reverse proxy. The Docker recipe enables separate account databases, media/export folders, and YouTube tokens, but remains a single-node beta—not a mature SaaS with email verification, recovery, billing, quotas, or horizontal scaling. The UI has Dashboard, Library, Editor, Caption, Metadata, Queue, Exports, Settings. Import by local path (path is read by the machine running the app) or upload a file. In Exports, edit and approve the metadata draft; the YouTube action is a separate click and starts private.
 
 ## n8n and GitHub Actions
 

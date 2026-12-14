@@ -6,7 +6,12 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_PROFILE = ROOT / "config" / "niche_profile.json"
+_SOURCE_PROFILE = ROOT / "config" / "niche_profile.json"
+if _SOURCE_PROFILE.is_file():
+    DEFAULT_PROFILE = _SOURCE_PROFILE
+else:
+    import sysconfig
+    DEFAULT_PROFILE = Path(sysconfig.get_path("data")) / "share" / "youtube-studio-core" / "config" / "niche_profile.json"
 
 
 def load_profile(path: str | Path | None = None) -> dict[str, Any]:

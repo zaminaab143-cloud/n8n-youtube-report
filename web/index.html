@@ -23,7 +23,10 @@
       <button data-view="settings">Settings</button>
     </nav>
     <div class="status" id="status">connecting…</div>
+    <form action="/logout" method="post"><button type="submit" title="Sign out">Sign out</button></form>
   </header>
+
+  <aside id="runtime-warning" class="runtime-warning hidden" role="alert" aria-live="polite"></aside>
 
   <main id="main">
     <!-- DASHBOARD -->
@@ -33,13 +36,13 @@
       <div class="panel">
         <h3>Quick start</h3>
         <ol class="steps">
-          <li>Import a long video from your disk (Library).</li>
-          <li>Auto-detect potential Shorts segments.</li>
-          <li>Tweak timestamps, then enqueue &amp; produce.</li>
-          <li>Edit captions &amp; metadata, then review &amp; export.</li>
-          <li>Approve &amp; schedule uploads in the YouTube panel.</li>
+          <li>Settings: connect your YouTube channel and choose Whisper (install the optional extra if unavailable).</li>
+          <li>Library: upload or import only video you own or are authorized to use.</li>
+          <li>Shorts Editor: detect suggestions, inspect the cut, then enqueue and produce.</li>
+          <li>Exports: watch/listen, correct captions, review metadata, and declare the audience.</li>
+          <li>Save, explicitly approve, then upload privately. Verify in YouTube Studio.</li>
         </ol>
-        <p class="muted">Everything runs locally. Nothing is published without your approval.</p>
+        <p class="muted">Nothing is made public by this app. Demo transcription creates synthetic captions—do not publish them as real speech recognition.</p>
       </div>
     </section>
 
@@ -143,10 +146,11 @@
         <div class="field"><label>Title (editable)</label><input id="review-title" maxlength="100" /></div>
         <div class="field"><label>Description</label><textarea id="review-description"></textarea></div>
         <div class="field"><label>Tags (comma-separated)</label><input id="review-tags" /></div>
-        <div class="field"><label>Pinned comment</label><textarea id="review-comment"></textarea></div>
+        <div class="field"><label>Pinned comment (draft only; not posted by this app)</label><textarea id="review-comment"></textarea></div>
+        <div class="field"><label for="review-audience">Audience designation (required)</label><select id="review-audience"><option value="">Choose made for kids or not made for kids…</option><option value="true">Made for kids</option><option value="false">Not made for kids</option></select><p class="muted">Choose according to the content and YouTube rules; do not guess based only on the channel audience.</p></div>
         <div class="field"><label>Schedule time (optional ISO date/time)</label><input id="review-publish-at" placeholder="2026-12-20T12:00:00Z" /></div>
         <p id="review-state" class="muted">Draft only. Save then explicitly approve before upload.</p>
-        <div class="toolbar"><button id="review-save">Save edits</button><button id="review-approve">Approve metadata</button><button id="review-upload">Upload as private / schedule</button></div>
+        <div class="toolbar"><button id="review-save">Save edits</button><button id="review-reject">Reject / request revision</button><button id="review-approve">Approve metadata</button><button id="review-upload">Upload as private / schedule</button></div>
         <div class="field"><label>YouTube video ID (after upload)</label><input id="review-youtube-id" /></div>
         <button id="review-upload-captions">Upload editable SRT captions</button>
       </div>
@@ -156,6 +160,7 @@
     <section class="view hidden" id="view-settings">
       <h1>Settings</h1>
       <div id="settings-content" class="panel"></div>
+      <section class="panel"><h3>YouTube account</h3><div id="youtube-account-status" class="muted">Checking authorization…</div></section>
       <p class="muted">Secrets live in your <code>.env</code> (gitignored). The app never commits credentials.</p>
     </section>
   </main>

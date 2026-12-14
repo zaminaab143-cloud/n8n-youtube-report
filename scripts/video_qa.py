@@ -8,14 +8,20 @@ from ytsc.transcription.factory import get_transcriber
 from ytsc.subtitles.srt import write_srt,transcript_to_srt
 
 
-def _measure_audio(path: str) -> dict:
-    exe=find_ffmpeg()
-    proc=run(["-i",path,"-af","loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json","-f","null","-"],ffmpeg=exe,check=False,timeout=600)
-    match=re.search(r"\{\s*\"input_i\".*?\}",proc.stderr,re.S)
-    if not match: return {"available":False,"error":"FFmpeg loudnorm measurement JSON unavailable; no normalization is claimed."}
-    try:
-        raw=json.loads(match.group(0)); return {"available":True,"integrated_lufs":raw.get("input_i"),"true_peak_dbfs":raw.get("input_tp"),"lra_lu":raw.get("input_lra"),"threshold_dbfs":raw.get("input_thresh"),"normalization_applied":False,"method":"FFmpeg loudnorm measurement-only pass"}
-    except json.JSONDecodeError: return {"available":False,"error":"Could not parse loudness measurement"}
+def _measure_audio(path: str, target_lufs: float = -14.0, true_peak_dbtp: float = -1.0) -> dict:
+    from ytsc.audio.mixer import measure_loudness
+    measurement = measure_loudness(path, target_lufs=target_lufs, true_peak_dbtp=true_peak_dbtp)
+    measurement.update({
+        "normalization_applied": False,
+        "method": "FFmpeg EBU R128 measurement-only pass",
+        "target_integrated_lufs": target_lufs,
+        "target_true_peak_dbtp": true_peak_dbtp,
+    })
+    lufs = measurement.get("integrated_lufs")
+    peak = measurement.get("true_peak_dbtp")
+    measurement["meets_target"] = bool(measurement.get("available") and lufs is not None
+        and peak is not None and abs(lufs - target_lufs) <= 1.0 and peak <= true_peak_dbtp + 0.2)
+    return measurement
 
 def _detect(path: str, filter_name: str, pattern: re.Pattern) -> list[dict]:
     proc=run(["-i",path,"-vf",filter_name,"-an","-f","null","-"],ffmpeg=find_ffmpeg(),check=False,timeout=600)
@@ -48,8 +54,8 @@ def run_qa(video_path: str, report_path: str, srt_path: str | None=None, transcr
             valid=all(w.start>=0 and w.end>=w.start and w.end<=info.duration+0.5 for w in words)
             transcript_data.update({"status":"ok","engine":transcript.engine,"word_count":len(words),"cue_count":len(cues),"timestamp_valid":valid})
         except Exception as exc: transcript_data={"status":"failed","error":str(exc),"srt_path":None,"timestamp_valid":False}
-    checks={"duration_positive":info.duration>0,"vertical_9_16":(0.52<=ratio<=0.60),"resolution_1080x1920":(info.width==1080 and info.height==1920),"audio_present":info.has_audio,"silence_longer_than_1_5s":silences,"black_frames_over_0_5s":black_frames,"caption_generation":transcript_data,"synthetic_media_disclosure_reviewed":bool(synthetic_media_disclosure_reviewed)}
-    report={"video":info.as_dict(),"checks":checks,"audio_loudness":audio,"limitations":["Loudness is measured only; no normalization is applied by QA.","Black-frame/silence detectors can produce false positives; inspect flagged regions.","Synthetic-media disclosure is a human review checkbox, not automated detection."],"overall":"review_required" if (not checks["vertical_9_16"] or not checks["audio_present"] or transcript_data["status"]=="failed" or not synthetic_media_disclosure_reviewed) else "checks_completed_with_flags"}
+    checks={"duration_positive":info.duration>0,"vertical_9_16":(0.52<=ratio<=0.60),"resolution_1080x1920":(info.width==1080 and info.height==1920),"audio_present":info.has_audio,"audio_loudness_target":audio.get("meets_target"),"silence_longer_than_1_5s":silences,"black_frames_over_0_5s":black_frames,"caption_generation":transcript_data,"synthetic_media_disclosure_reviewed":bool(synthetic_media_disclosure_reviewed)}
+    report={"video":info.as_dict(),"checks":checks,"audio_loudness":audio,"limitations":["Loudness is measured only; normalization must be applied by the production pipeline or another render step.","Black-frame/silence detectors can produce false positives; inspect flagged regions.","Synthetic-media disclosure is a human review checkbox, not automated detection."],"overall":"review_required" if (not checks["vertical_9_16"] or not checks["audio_present"] or checks["audio_loudness_target"] is not True or transcript_data["status"]=="failed" or not synthetic_media_disclosure_reviewed) else "checks_completed_with_flags"}
     out=Path(report_path); out.parent.mkdir(parents=True,exist_ok=True); out.write_text(json.dumps(report,indent=2),encoding="utf-8")
     return report
 

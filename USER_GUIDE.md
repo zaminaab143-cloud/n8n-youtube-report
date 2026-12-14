@@ -22,13 +22,13 @@ Use your own Roblox gameplay capture, original animation, or media with permissi
 
 ### Render
 
-The core pipeline cuts, converts to 9:16, transcribes (mock unless `YTSC_TRANSCRIBER=whisper`), generates SRT/ASS, burns captions, optionally mixes user-authorized music, then drafts metadata. CLI example:
+The core pipeline cuts, converts to 9:16, transcribes (mock by default; the web UI can store a per-workspace Whisper choice), generates SRT/ASS, burns captions, optionally mixes user-authorized music, then drafts metadata. CLI example:
 
 ```bash
 ytsc produce source.mp4 --start 60 --end 105 --layout blur --style highlight --workdir ~/.ytsc/exports/roblox-story-01
 ```
 
-Layouts: `blur`, `center`, `pad`, `fill`; styles: `minimal`, `bold`, `highlight`, `neon`, `boxed`. `mock` transcription produces default synthetic text and is **not content recognition**. For real local transcript use `pip install -e '.[whisper]'`, set `YTSC_TRANSCRIBER=whisper`, and choose a model in `.env`. Check generated SRT and adjust before publishing. For TTS, `python -m scripts.voice_generator --help`; generated narration requires manual pronunciation and quality review.
+Layouts: `blur`, `center`, `pad`, `fill`; styles: `minimal`, `bold`, `highlight`, `neon`, `boxed`. `mock` transcription produces default synthetic text and is **not content recognition**. In the web UI, install `pip install -e '.[whisper]'`, restart, then choose Whisper, model size, and audio language in **Settings → Local transcription**; these preferences are stored in the local workspace/account database and applied to web production jobs. For CLI-only use, set `YTSC_TRANSCRIBER=whisper` and `YTSC_WHISPER_MODEL=base` in `.env`. Check generated SRT and adjust before publishing. For TTS, `python -m scripts.voice_generator --help`; generated narration requires manual pronunciation and quality review.
 
 Music mixing is blocked in helper scripts unless you confirm you own or have licensed the track. Do not use platform library tracks outside the allowed scope of their license.
 
@@ -45,23 +45,41 @@ The **Metadata** tab drafts title alternatives, description, tags, hashtags, pin
 
 ## 4. Queue and approval
 
-Queue jobs are stored in SQLite. Job status (`queued`, `running`, `done`, `failed`) is queryable in UI and CLI. Exports retain editable caption sidecars and original source remains untouched. In **Exports**, open **Review metadata**, edit fields, save, then explicitly click **Approve metadata**. Editing after approval resets the approval flag. **Upload as private / schedule** makes a separate API request and starts private; a supplied ISO `publish_at` asks YouTube to schedule while privacy remains private. Confirm status and scheduled time in YouTube Studio. The app does not make an unapproved export public.
+Queue jobs are stored in SQLite. Job status (`queued`, `running`, `done`, `failed`) is queryable in UI/API. Exports retain editable caption sidecars, audio-normalization measurements and a local artifact manifest; original source remains untouched. The final encoded render is normalized by default to -14 LUFS integrated loudness and -1 dBTP true peak, then remeasured. `ShortConfig(normalize_audio=False)` disables it; `target_lufs` and `true_peak_dbtp` can be overridden in the production job config. If remeasurement misses either threshold the report carries a warning; review/listen before approval. QA measurement is separate and does not normalize. In **Exports**, open **Review metadata**, edit fields, save, then explicitly **Approve metadata**. **Reject / request revision** withdraws approval; editing also resets it. **Upload as private / schedule** is a separate API request; a supplied ISO `publish_at` schedules while privacy remains private. Before upload, explicitly designate whether the content is made for kids; this is sent as YouTube's `selfDeclaredMadeForKids` field. The upload client rejects public/unlisted uploads; change visibility later in YouTube Studio after review. Upload response and status are persisted in SQLite and duplicate completed/in-flight uploads are blocked. A transport/API error after upload begins is recorded as `unknown` and the same metadata ID cannot be retried blindly (the server may have accepted it); reconcile in YouTube Studio before creating a fresh approved draft. Confirm status and scheduled time in YouTube Studio. Nothing is uploaded unless the metadata record is explicitly approved.
+
+### One-job run → review → upload → analytics
+
+1. Start the local studio: `ytsc serve` (default `http://127.0.0.1:8000`). Submit a job with an authorized source path and time range, for example:
+   ```bash
+   curl -s http://127.0.0.1:8000/api/jobs/short -H 'Content-Type: application/json' \
+     -d '{"video_path":"/absolute/path/source.mp4","start":12,"end":48,"config":{"transcriber":"mock"}}'
+   ```
+2. Copy the returned job `id`, then run it once: `curl -X POST http://127.0.0.1:8000/api/jobs/JOB_ID/run`. Inspect `status`, `output`, `video_path`, `quality_report`; enumerate local deliverables with `GET /api/jobs/JOB_ID/artifacts`. The default mock transcript is for testing only; install/configure Whisper for real captions.
+3. In the UI **Exports → Review metadata**, inspect the video/captions/audio report, revise title/description/tags, then choose **Approve metadata**. **Reject / request revision** blocks upload until reviewed and approved again. The API equivalent is `POST /api/metadata/drafts/METADATA_ID/approve`.
+4. Click **Upload as private / schedule** only after your explicit approval. The app records the publish result at `GET /api/youtube/publishes`, refuses an unapproved draft and prevents repeat completed/in-flight uploads. Verify actual visibility/schedule in YouTube Studio.
+5. After YouTube reports data available, request retention: `GET /api/youtube/analytics/VIDEO_ID?days=3`. Read persisted snapshots at `GET /api/youtube/analytics-reports?video_id=VIDEO_ID`. Empty rows/access errors are marked unavailable, not filled with estimates.
+
+For an API-only local test, use a fake/mocked API in tests. Do not interpret mock credentials or synthetic content as a live publish.
 
 YouTube upload/OAuth needs the optional `youtube` extra and Google API project configuration. Daily quota is finite and depends on your project; do not assume unlimited free uploads. A video insert has historically cost about 1,600 quota units against a typical 10,000-unit daily quota; check current Google documentation and your Cloud Console. The UI includes rough quota guidance, not live usage.
 
 ### YouTube OAuth setup
 
+For a local, single-user install:
 1. In Google Cloud Console create a project and enable **YouTube Data API v3** and **YouTube Analytics API** (Analytics is optional if not used).
-2. Configure OAuth consent screen and create an OAuth Client ID of type **Desktop app**. Restrict who can test it. Download client JSON outside the repository (e.g. `~/.config/ytsc/client_secret.json`).
-3. Install `pip install -e '.[youtube]'`; set `YTSC_YOUTUBE_CLIENT_SECRET_FILE` to that local file and configure `YTSC_YOUTUBE_SCOPES` to `https://www.googleapis.com/auth/youtube.upload,https://www.googleapis.com/auth/yt-analytics.readonly` if both functions are needed.
-4. Run `ytsc youtube-auth`. Sign into the intended channel in the browser and approve. Tokens are stored in `~/.ytsc/token.json` with restrictive permissions. Never upload this file or share it.
-5. To test uploads, approve a draft and select the export in the UI. The app uploads private. Check quota, metadata, and content before a later public release.
+2. Configure the OAuth consent screen and create an OAuth Client ID of type **Desktop app**. Restrict who can test it. Download its JSON and keep it outside the repository.
+3. Install `pip install -e '.[youtube]'`. In the local app open **Settings → YouTube account**, import the Desktop-client JSON, then click **Connect YouTube in browser**. The app stores the client JSON and per-user token under `~/.ytsc` with restrictive local permissions. Never commit or share either file.
+4. If the UI browser flow cannot launch on your machine, set `YTSC_YOUTUBE_CLIENT_SECRET_FILE` to the JSON path and run `ytsc youtube-auth` from the same local environment as a fallback. The default scopes include YouTube upload, read-only channel identity verification, and Analytics read-only access. If you override `YTSC_YOUTUBE_SCOPES`, retain the scopes needed for the features you use; the channel verification action needs YouTube read-only scope.
+
+For a hosted **account-mode** installation, create a Google OAuth Client ID of type **Web application** (Desktop clients cannot use the hosted callback). Set `YTSC_YOUTUBE_CLIENT_ID`, `YTSC_YOUTUBE_CLIENT_SECRET`, and `YTSC_YOUTUBE_REDIRECT_URI=https://YOUR_DOMAIN/oauth/youtube/callback`; add that exact URL to the Google OAuth client's authorized redirect URIs. Enable the same APIs/scopes. Each signed-in user connects their own channel from **Settings → YouTube account**; tokens are stored in that user's private data directory. OAuth is not exercised live by tests.
+
+In either mode, uploads remain private and require an explicit approved metadata draft. Check quota, channel, metadata, and content before any later public release.
 
 OAuth tokens have broad account consequences. Revoke access from Google Account security when no longer needed. Some accounts/projects may require Google verification or API quota review; this app cannot bypass those requirements.
 
 ### Analytics
 
-`GET /api/youtube/analytics/<video_id>?days=3` queries available data using authorized OAuth credentials. Availability and latency vary. `scripts/retention_diff.py RETENTION.json TRANSCRIPT.json` aligns actual rows with transcript timestamps, labels temporal hypotheses and never claims causality. It updates `memory/style_rules.md` only with `--approve-rules`.
+`GET /api/youtube/analytics/<video_id>?days=3` queries available retention data using authorized OAuth credentials (1–30 days). Each response, including unavailable/error status with empty rows, is persisted in SQLite; query history is available at `GET /api/youtube/analytics-reports?video_id=<id>`. Authenticated channel analytics are not public competitor metrics. `scripts/retention_diff.py RETENTION.json TRANSCRIPT.json` aligns supplied actual rows with transcript timestamps, labels temporal hypotheses and never claims causality. It updates `memory/style_rules.md` only with `--approve-rules`.
 
 ## 5. QA, thumbnails and Premiere
 
@@ -71,7 +89,7 @@ python -m scripts.thumbnail_sim thumb.png --preview artifacts/thumb-preview.png
 python -m scripts.premiere_markers artifacts/story.json --output artifacts/markers.csv
 ```
 
-QA records dimensions, duration, actual FFmpeg loudnorm measurements, detected silences >1.5 sec, black intervals and caption timestamp status. It measures loudness only; it does not claim to normalize audio. Black/silence flags can be false positives. `--disclosure-reviewed` records a human attestation; it is not a detector.
+QA records dimensions, duration, FFmpeg loudnorm measurements against -14 LUFS/-1 dBTP targets, detected silences >1.5 sec, black intervals and caption timestamp status. QA itself measures only; the production pipeline applies normalization before QA. Loudness misses are marked for review. Black/silence flags can be false positives. `--disclosure-reviewed` records a human attestation; it is not a detector.
 
 ## 6. n8n and notifications
 

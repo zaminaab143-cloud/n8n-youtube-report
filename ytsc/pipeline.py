@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from .audio.mixer import mix_music
+from .audio.mixer import mix_music, normalize_audio_with_report
 from .errors import YtscError
 from .ffmpeg import find_ffmpeg
 from .logging_setup import get_logger
@@ -35,6 +35,8 @@ class ShortConfig:
     layout: str = "blur"
     caption_style: str = "minimal"
     transcriber: Optional[str] = None
+    whisper_model: Optional[str] = None
+    transcription_language: Optional[str] = None
     fps: int = 30
     width: int = 1080
     height: int = 1920
@@ -51,6 +53,9 @@ class ShortConfig:
     max_duration: float = 5.0
     num_titles: int = 3
     keep_intermediates: bool = False
+    normalize_audio: bool = True
+    target_lufs: float = -14.0
+    true_peak_dbtp: float = -1.0
     script: Optional[str] = None  # for mock transcription
 
     def as_dict(self) -> dict:
@@ -62,10 +67,15 @@ class ShortConfig:
             "music_license_confirmed": self.music_license_confirmed,
             "music_volume": self.music_volume,
             "voice_volume": self.voice_volume, "apply_fade": self.apply_fade,
-            "transcriber": self.transcriber, "script": self.script,
+            "transcriber": self.transcriber, "whisper_model": self.whisper_model,
+            "transcription_language": self.transcription_language,
+            "script": self.script,
             "fade_in": self.fade_in, "fade_out": self.fade_out,
             "max_chars": self.max_chars, "max_duration": self.max_duration,
             "num_titles": self.num_titles,
+            "normalize_audio": self.normalize_audio,
+            "target_lufs": self.target_lufs,
+            "true_peak_dbtp": self.true_peak_dbtp,
         }
 
 
@@ -80,6 +90,8 @@ class ShortResult:
     transcript_json: str
     metadata_json: str
     duration: float
+    audio_report: dict = field(default_factory=dict)
+    audio_report_path: Optional[Path] = None
 
     def as_dict(self) -> dict:
         return {
@@ -87,10 +99,14 @@ class ShortResult:
             "vertical": str(self.vertical_path) if self.vertical_path else None,
             "captioned": str(self.captioned_path) if self.captioned_path else None,
             "final": str(self.final_path),
+            "output": str(self.final_path), "video_path": str(self.final_path),
             "srt": str(self.srt_path), "ass": str(self.ass_path),
             "transcript": json.loads(self.transcript_json),
             "metadata": json.loads(self.metadata_json),
             "duration": round(self.duration, 3),
+            "audio_report": self.audio_report,
+            "quality_report": self.audio_report,
+            "audio_report_path": str(self.audio_report_path) if self.audio_report_path else None,
         }
 
 
@@ -162,9 +178,12 @@ def produce_short(
     progress("convert", 0.35)
 
     # 3) Transcribe.
-    transcriber = get_transcriber(config.transcriber)
+    transcriber = get_transcriber(config.transcriber, model_size=config.whisper_model)
+    language = config.transcription_language or "en"
+    transcribe_language = (None if language == "auto" and config.transcriber in ("whisper", "faster-whisper", "stt")
+                           else "en" if language == "auto" else language)
     transcript = transcriber.transcribe(
-        str(clip), script=config.script, language="en"
+        str(clip), script=config.script, language=transcribe_language,
     )
     transcript_json = json.dumps(transcript.as_dict())
     progress("transcribe", 0.55)
@@ -205,14 +224,31 @@ def produce_short(
                 preset=config.preset, crf=config.crf,
             )
             final_path = mixed
-    progress("music", 0.95)
+    progress("music", 0.92)
 
-    # 7) Metadata draft.
+    # 7) Normalize the actual final render and remeasure its encoded audio.
+    audio_report = {"normalization_applied": False, "reason": "disabled_by_config"}
+    pre_normalized = final_path
+    if config.normalize_audio:
+        normalized = work / "normalized.mp4"
+        final_path, audio_report = normalize_audio_with_report(
+            str(pre_normalized), str(normalized),
+            target_lufs=config.target_lufs,
+            true_peak_dbtp=config.true_peak_dbtp,
+            crf=config.crf, preset=config.preset,
+        )
+    progress("audio_normalize", 0.97)
+
+    # 8) Metadata draft.
     meta = generate_metadata(
         transcript.text or (config.script or ""), num_titles=config.num_titles,
     )
     metadata_json = json.dumps(meta.as_dict())
     progress("metadata", 1.0)
+
+    # Persist the measured-versus-target loudness audit beside the deliverables.
+    audio_report_path = work / "audio_report.json"
+    audio_report_path.write_text(json.dumps(audio_report, indent=2), encoding="utf-8")
 
     # Stabilize the final output path and clean intermediates.
     out_path = work / "short.mp4"
@@ -222,7 +258,7 @@ def produce_short(
 
     if not config.keep_intermediates:
         # Keep the editable SRT/ASS deliverables; only remove heavy media.
-        for f in (clip, vertical, captioned, mixed):
+        for f in (clip, vertical, captioned, mixed, work / "normalized.mp4"):
             try:
                 if f.exists() and f != final_path:
                     f.unlink()
@@ -236,5 +272,6 @@ def produce_short(
         captioned_path=captioned if config.keep_intermediates else None,
         final_path=final_path, srt_path=srt_path, ass_path=ass_path,
         transcript_json=transcript_json, metadata_json=metadata_json,
-        duration=info.duration,
+        duration=info.duration, audio_report=audio_report,
+        audio_report_path=audio_report_path,
     )

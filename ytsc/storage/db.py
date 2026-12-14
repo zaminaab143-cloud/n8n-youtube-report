@@ -79,6 +79,40 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT
 );
+CREATE TABLE IF NOT EXISTS publish_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    metadata_id INTEGER NOT NULL UNIQUE,
+    video_id TEXT,
+    video_url TEXT,
+    status TEXT NOT NULL,
+    scheduled INTEGER NOT NULL DEFAULT 0,
+    result_json TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analytics_reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id TEXT NOT NULL,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    available INTEGER NOT NULL DEFAULT 0,
+    report_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS analytics_reports_video_date ON analytics_reports(video_id, created_at);
+CREATE TABLE IF NOT EXISTS artifacts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    drive_file_id TEXT,
+    drive_file_url TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(job_id, kind, path),
+    FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
+);
 """
 
 
@@ -429,6 +463,112 @@ class Storage:
             )
             self.conn.commit()
         return cur.rowcount > 0
+
+    # ---- publishing and analytics lifecycle --------------------------
+    def claim_publish(self, metadata_id: int) -> tuple[bool, Optional[dict]]:
+        """Claim one approved draft for upload; prevent concurrent/repeat uploads."""
+        now = _now()
+        with self._lock:
+            self.conn.execute("BEGIN IMMEDIATE")
+            row = self.conn.execute(
+                "SELECT * FROM publish_records WHERE metadata_id=?", (metadata_id,)
+            ).fetchone()
+            if row:
+                self.conn.rollback()
+                return False, self._publish_row(row)
+            else:
+                self.conn.execute(
+                    "INSERT INTO publish_records(metadata_id,status,created_at,updated_at) VALUES(?,?,?,?)",
+                    (metadata_id, "uploading", now, now),
+                )
+            self.conn.commit()
+        return True, None
+
+    def finish_publish(self, metadata_id: int, result: Optional[dict] = None,
+                       error: Optional[str] = None) -> None:
+        result = result or {}
+        # An exception may happen after YouTube accepted a resumable upload. Mark
+        # it unknown and fail closed; never retry the same metadata id blindly.
+        status = "uploaded" if not error else "unknown"
+        with self._lock:
+            self.conn.execute(
+                """UPDATE publish_records SET status=?, video_id=?, video_url=?, scheduled=?,
+                   result_json=?, error=?, updated_at=? WHERE metadata_id=?""",
+                (status, result.get("video_id"), result.get("url"),
+                 int(bool(result.get("scheduled"))), json.dumps(result) if result else None,
+                 error, _now(), metadata_id),
+            )
+            self.conn.commit()
+
+    @staticmethod
+    def _publish_row(row) -> dict:
+        item = dict(row)
+        item["scheduled"] = bool(item["scheduled"])
+        item["result"] = json.loads(item.pop("result_json") or "null")
+        return item
+
+    def get_publish_for_metadata(self, metadata_id: int) -> Optional[dict]:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM publish_records WHERE metadata_id=?", (metadata_id,)
+            ).fetchone()
+        return self._publish_row(row) if row else None
+
+    def list_publishes(self) -> list[dict]:
+        with self._lock:
+            rows = self.conn.execute("SELECT * FROM publish_records ORDER BY id DESC").fetchall()
+        return [self._publish_row(r) for r in rows]
+
+    def add_artifact(self, job_id: int, kind: str, path: str, **remote) -> int:
+        artifact_path = Path(path).expanduser()
+        size = artifact_path.stat().st_size if artifact_path.is_file() else 0
+        with self._lock:
+            self.conn.execute(
+                """INSERT INTO artifacts(job_id,kind,path,size_bytes,drive_file_id,drive_file_url,created_at)
+                   VALUES(?,?,?,?,?,?,?) ON CONFLICT(job_id,kind,path) DO UPDATE SET
+                   size_bytes=excluded.size_bytes, drive_file_id=excluded.drive_file_id,
+                   drive_file_url=excluded.drive_file_url""",
+                (job_id, kind, str(artifact_path), size, remote.get("drive_file_id"),
+                 remote.get("drive_file_url"), _now()),
+            )
+            row = self.conn.execute(
+                "SELECT id FROM artifacts WHERE job_id=? AND kind=? AND path=?",
+                (job_id, kind, str(artifact_path)),
+            ).fetchone()
+            self.conn.commit()
+        return int(row["id"])
+
+    def list_artifacts(self, job_id: int) -> list[dict]:
+        with self._lock:
+            rows = self.conn.execute(
+                "SELECT * FROM artifacts WHERE job_id=? ORDER BY id", (job_id,)
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def save_analytics_report(self, video_id: str, start_date: str, end_date: str,
+                              report: dict) -> int:
+        with self._lock:
+            cur = self.conn.execute(
+                """INSERT INTO analytics_reports(video_id,start_date,end_date,available,report_json,created_at)
+                   VALUES(?,?,?,?,?,?)""",
+                (video_id, start_date, end_date, int(bool(report.get("available"))),
+                 json.dumps(report), _now()),
+            )
+            self.conn.commit()
+            return cur.lastrowid
+
+    def list_analytics_reports(self, video_id: Optional[str] = None) -> list[dict]:
+        with self._lock:
+            if video_id:
+                rows = self.conn.execute(
+                    "SELECT * FROM analytics_reports WHERE video_id=? ORDER BY id DESC", (video_id,)
+                ).fetchall()
+            else:
+                rows = self.conn.execute("SELECT * FROM analytics_reports ORDER BY id DESC").fetchall()
+        return [{"id": r["id"], "video_id": r["video_id"], "start_date": r["start_date"],
+                 "end_date": r["end_date"], "available": bool(r["available"]),
+                 "report": json.loads(r["report_json"]), "created_at": r["created_at"]}
+                for r in rows]
 
     # ---- settings -----------------------------------------------------
     def set_setting(self, key: str, value: str) -> None:

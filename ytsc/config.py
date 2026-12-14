@@ -46,11 +46,22 @@ class Settings:
     youtube_scopes: list[str] = field(
         default_factory=lambda: [
             "https://www.googleapis.com/auth/youtube.upload",
+            "https://www.googleapis.com/auth/youtube.readonly",
             "https://www.googleapis.com/auth/yt-analytics.readonly",
         ]
     )
     metadata_llm_provider: Optional[str] = None
     gemini_api_key: Optional[str] = None
+    access_password: Optional[str] = None
+    session_secret: Optional[str] = None
+    public_deploy: bool = False
+    cookie_secure: bool = False
+    account_mode: bool = False
+    signup_enabled: bool = False
+    youtube_redirect_uri: Optional[str] = None
+    max_upload_bytes: int = 2 * 1024 * 1024 * 1024
+    user_storage_quota_bytes: int = 5 * 1024 * 1024 * 1024
+    max_active_jobs_per_user: int = 10
 
     # Derived directories (populated by _finalize).
     db_path: Path = field(default_factory=lambda: Path(""))
@@ -91,6 +102,7 @@ def get_settings(reload: bool = False) -> Settings:
     scopes_raw = os.environ.get("YTSC_YOUTUBE_SCOPES", "")
     scopes = [s.strip() for s in scopes_raw.split(",") if s.strip()] or [
         "https://www.googleapis.com/auth/youtube.upload",
+        "https://www.googleapis.com/auth/youtube.readonly",
         "https://www.googleapis.com/auth/yt-analytics.readonly",
     ]
 
@@ -110,7 +122,21 @@ def get_settings(reload: bool = False) -> Settings:
         youtube_scopes=scopes,
         metadata_llm_provider=os.environ.get("YTSC_METADATA_LLM_PROVIDER") or None,
         gemini_api_key=os.environ.get("YTSC_GEMINI_API_KEY") or None,
+        access_password=os.environ.get("YTSC_ACCESS_PASSWORD") or None,
+        session_secret=os.environ.get("YTSC_SESSION_SECRET") or None,
+        public_deploy=os.environ.get("YTSC_PUBLIC_DEPLOY", "false").strip().lower() in ("1", "true", "yes"),
+        cookie_secure=os.environ.get("YTSC_COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes"),
+        account_mode=os.environ.get("YTSC_ACCOUNT_MODE", "false").strip().lower() in ("1", "true", "yes"),
+        signup_enabled=os.environ.get("YTSC_SIGNUP_ENABLED", "false").strip().lower() in ("1", "true", "yes"),
+        youtube_redirect_uri=os.environ.get("YTSC_YOUTUBE_REDIRECT_URI") or None,
+        max_upload_bytes=max(1, int(os.environ.get("YTSC_MAX_UPLOAD_MB", "2048"))) * 1024 * 1024,
+        user_storage_quota_bytes=max(1, int(os.environ.get("YTSC_USER_STORAGE_QUOTA_MB", "5120"))) * 1024 * 1024,
+        max_active_jobs_per_user=max(1, int(os.environ.get("YTSC_MAX_ACTIVE_JOBS_PER_USER", "10"))),
     )
+    if not s.youtube_client_secret_file:
+        imported_client = s.home / "youtube_oauth_client.json"
+        if imported_client.is_file():
+            s.youtube_client_secret_file = str(imported_client)
     s._finalize()
     _SETTINGS = s
     return s

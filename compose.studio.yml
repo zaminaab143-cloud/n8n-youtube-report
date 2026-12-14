@@ -1,0 +1,38 @@
+services:
+  studio:
+    build:
+      context: .
+      args:
+        YTSC_EXTRAS: ${YTSC_EXTRAS:-server}
+    restart: unless-stopped
+    environment:
+      YTSC_HOME: /data
+      YTSC_PUBLIC_DEPLOY: "true"
+      YTSC_ACCOUNT_MODE: "true"
+      YTSC_SIGNUP_ENABLED: ${YTSC_SIGNUP_ENABLED:-true}
+      YTSC_SESSION_SECRET: ${YTSC_SESSION_SECRET:?Set a random session-signing secret in .env}
+      YTSC_COOKIE_SECURE: "true"
+      YTSC_MAX_UPLOAD_MB: ${YTSC_MAX_UPLOAD_MB:-1024}
+      YTSC_USER_STORAGE_QUOTA_MB: ${YTSC_USER_STORAGE_QUOTA_MB:-5120}
+      YTSC_MAX_ACTIVE_JOBS_PER_USER: ${YTSC_MAX_ACTIVE_JOBS_PER_USER:-10}
+      YTSC_TRANSCRIBER: ${YTSC_TRANSCRIBER:-mock}
+      YTSC_YOUTUBE_CLIENT_ID: ${YTSC_YOUTUBE_CLIENT_ID:-}
+      YTSC_YOUTUBE_CLIENT_SECRET: ${YTSC_YOUTUBE_CLIENT_SECRET:-}
+      YTSC_YOUTUBE_REDIRECT_URI: ${YTSC_YOUTUBE_REDIRECT_URI:-}
+      YTSC_YOUTUBE_SCOPES: ${YTSC_YOUTUBE_SCOPES:-https://www.googleapis.com/auth/youtube.upload,https://www.googleapis.com/auth/youtube.readonly,https://www.googleapis.com/auth/yt-analytics.readonly}
+      YTSC_WHISPER_MODEL: ${YTSC_WHISPER_MODEL:-base}
+    volumes:
+      - studio_data:/data
+    # Bind to loopback only. Put a TLS reverse proxy in front before remote access.
+    ports:
+      - "127.0.0.1:${YTSC_PORT:-8000}:8000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    stop_grace_period: 2m
+volumes:
+  studio_data:

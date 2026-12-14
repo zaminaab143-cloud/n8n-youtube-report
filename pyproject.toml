@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -31,18 +31,25 @@ youtube = [
     "google-auth>=2.0",
 ]
 media = ["opencv-python-headless>=4.9", "Pillow>=10.0", "yt-dlp>=2024.1", "auto-editor>=25.0"]
+server = ["gunicorn>=22.0"]
 voice = ["edge-tts>=6.1", "soundfile>=0.12", "kokoro>=0.9"]
 dev = ["pytest>=7.0", "pytest-cov>=4.0", "PyYAML>=6.0"]
 
 [tool.setuptools.packages.find]
 include = ["ytsc*", "scripts*"]
 
+[tool.setuptools.data-files]
+"share/youtube-studio-core/web" = ["web/index.html"]
+"share/youtube-studio-core/web/css" = ["web/css/styles.css"]
+"share/youtube-studio-core/web/js" = ["web/js/app.js"]
+"share/youtube-studio-core/config" = ["config/niche_profile.json"]
+
 [project.scripts]
 ytsc = "ytsc.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/zaminreyaz265-creator/youtube-studio-core"
-Repository = "https://github.com/zaminreyaz265-creator/youtube-studio-core"
+Homepage = "https://github.com/zaminaab143-cloud/n8n-youtube-report"
+Repository = "https://github.com/zaminaab143-cloud/n8n-youtube-report"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

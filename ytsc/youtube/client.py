@@ -21,9 +21,11 @@ logger = get_logger(__name__)
 
 @dataclass
 class UploadDraft:
-    """A fully-reviewed, ready-to-publish (or schedule) upload draft.
+    """A reviewed upload draft that can only start private (or schedule privately).
 
     Must be approved by the user before :meth:`YouTubeClient.upload` is called.
+    The tool never makes an upload public; visibility changes happen manually
+    in YouTube Studio after the operator's separate review.
     """
 
     video_path: str
@@ -31,24 +33,29 @@ class UploadDraft:
     description: str
     tags: list[str] = field(default_factory=list)
     category_id: str = "22"  # People & Blogs
-    privacy: str = "private"  # private | unlisted | public
+    privacy: str = "private"  # scheduled uploads are also forced to private
     publish_at: Optional[str] = None  # ISO datetime for scheduling
-    made_for_kids: bool = False
+    made_for_kids: Optional[bool] = None
     approved: bool = False
 
     def validate(self) -> None:
         if not self.approved:
             raise YouTubeUploadError("Draft must be explicitly approved before upload.")
-        if not self.title or len(self.title) > 100:
-            raise YouTubeUploadError("Title must be 1-100 characters.")
-        if len(self.title) < 1:
-            raise YouTubeUploadError("Title must not be empty.")
-        if not self.video_path:
+        if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 100:
+            raise YouTubeUploadError("Title must be 1-100 non-whitespace characters.")
+        if not isinstance(self.description, str) or len(self.description) > 5000:
+            raise YouTubeUploadError("Description must be text no longer than 5,000 characters.")
+        if (not isinstance(self.tags, list) or any(not isinstance(tag, str) for tag in self.tags)
+                or sum(len(tag) for tag in self.tags) + max(0, len(self.tags) - 1) > 500):
+            raise YouTubeUploadError("Tags must be text values totaling no more than 500 characters.")
+        if not isinstance(self.video_path, (str, Path)) or not self.video_path:
             raise YouTubeUploadError("No video file specified.")
         if not Path(self.video_path).expanduser().is_file():
             raise YouTubeUploadError("Video file does not exist or is not a regular file.")
         if self.privacy not in ("private", "unlisted", "public"):
             raise YouTubeUploadError("Invalid privacy status.")
+        if not isinstance(self.made_for_kids, bool):
+            raise YouTubeUploadError("Explicitly declare whether this video is made for kids before upload.")
         if self.publish_at:
             try:
                 scheduled = datetime.fromisoformat(self.publish_at.replace("Z", "+00:00"))
@@ -60,6 +67,8 @@ class UploadDraft:
                 raise YouTubeUploadError("publish_at must be in the future")
             # Scheduling requires private privacy.
             self.privacy = "private"
+        if self.privacy != "private":
+            raise YouTubeUploadError("Uploads must start private. Review and change visibility later in YouTube Studio.")
 
     def is_approved_and_complete(self) -> bool:
         return bool(self.approved and self.title and self.video_path)
@@ -95,6 +104,23 @@ class YouTubeClient:
     def quota_cost_for_upload(self) -> int:
         """Units this single upload will consume from the daily quota."""
         return VIDEO_INSERT_COST
+
+    def get_my_channel(self) -> dict:
+        """Return the basic identity of the channel authorized by this token."""
+        service = self._get_service()
+        try:
+            response = service.channels().list(
+                part="snippet", mine=True, maxResults=1
+            ).execute()
+        except Exception:
+            raise YouTubeAuthError("Could not read the authorized YouTube channel; verify API enablement and channel access") from None
+        channels = response.get("items") or []
+        if not channels:
+            raise YouTubeAuthError("No YouTube channel was returned for the authorized Google account")
+        item = channels[0]
+        snippet = item.get("snippet") or {}
+        return {"channel_id": item.get("id"), "title": snippet.get("title"),
+                "custom_url": snippet.get("customUrl")}
 
     def get_quota(self) -> dict:
         """Return quota guidance (the API does not expose live usage)."""
@@ -150,7 +176,7 @@ class YouTubeClient:
             },
             "status": {
                 "privacyStatus": draft.privacy,
-                "madeForKids": draft.made_for_kids,
+                "selfDeclaredMadeForKids": draft.made_for_kids,
             },
         }
         if draft.publish_at:

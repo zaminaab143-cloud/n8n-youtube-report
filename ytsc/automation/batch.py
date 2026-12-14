@@ -28,6 +28,7 @@ def batch_process(
     max_shorts: Optional[int] = None,
     auto_run: bool = False,
     video_id: Optional[int] = None,
+    workdir: Optional[str] = None,
 ) -> list[int]:
     """Detect candidate segments and enqueue a Short job for each.
 
@@ -47,7 +48,7 @@ def batch_process(
     if max_shorts:
         segments = segments[:max_shorts]
 
-    queue = ProductionQueue(storage)
+    queue = ProductionQueue(storage, workdir=workdir)
     job_ids: list[int] = []
     for i, seg in enumerate(segments, 1):
         jid = queue.add_short_job(
@@ -78,6 +79,7 @@ def batch_process_many(
     min_duration: float = 20.0, max_duration: float = 60.0,
     target_duration: float = 45.0, scene_threshold: float = 0.35,
     max_shorts_per_video: Optional[int] = None,
+    workdir: Optional[str] = None,
 ) -> dict[str, list[int]]:
     """Enqueue candidates from each provided video without deleting sources."""
     if not source_paths:
@@ -88,7 +90,7 @@ def batch_process_many(
             path, storage, config=config, auto_run=auto_run,
             min_duration=min_duration, max_duration=max_duration,
             target_duration=target_duration, scene_threshold=scene_threshold,
-            max_shorts=max_shorts_per_video,
+            max_shorts=max_shorts_per_video, workdir=workdir,
         )
     return results
 

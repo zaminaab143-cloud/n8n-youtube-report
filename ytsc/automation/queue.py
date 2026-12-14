@@ -103,16 +103,33 @@ class ProductionQueue:
             self.storage.save_metadata(
                 "export", export_id, result.metadata_json, approved=False
             )
+            artifacts = [
+                ("video", result.final_path),
+                ("captions_srt", getattr(result, "srt_path", None)),
+                ("captions_ass", getattr(result, "ass_path", None)),
+                ("quality_report", getattr(result, "audio_report_path", None)),
+            ]
+            for kind, artifact_path in artifacts:
+                if artifact_path and Path(artifact_path).is_file():
+                    self.storage.add_artifact(job_id, kind, str(artifact_path))
             if p.get("segment_id"):
                 self.storage.update_segment(
                     p["segment_id"], output_path=str(result.final_path), status="done"
                 )
+            result_data = result.as_dict()
+            result_data.update({
+                "job_id": job_id, "status": "done",
+                "output": str(result.final_path), "video_path": str(result.final_path),
+                "drive_file_id": None, "drive_file_url": None,
+                "niche_config_path": p.get("niche_config_path"),
+                "n8n_callback_webhook": p.get("n8n_callback_webhook"),
+                "quality_report": getattr(result, "audio_report", {}),
+            })
             self.storage.update_job(
                 job_id, status="done", progress=1.0, message="Completed",
-                result={"final": str(result.final_path),
-                        "duration": round(result.duration, 3)},
+                result=result_data,
             )
-            return result.as_dict()
+            return result_data
         except Exception as exc:  # noqa: BLE001 - record and re-raise for caller
             logger.exception("Job %s failed", job_id)
             self.storage.update_job(

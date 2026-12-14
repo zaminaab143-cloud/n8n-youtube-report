@@ -31,7 +31,7 @@ def test_api_health_story_and_human_approval(storage,settings,tmp_path,monkeypat
     monkeypatch.setattr(batch_module,'detect_segments',lambda *a,**k:[Segment(1,21)])
     batch=client.post('/api/batch/multiple',json={'video_ids':[v.id]})
     assert batch.status_code==201 and len(batch.json['jobs_by_video'][str(video_path)])==1
-    exid=storage.add_export('/tmp/out.mp4',metadata_json=json.dumps({'titles':['Title'],'description':'desc','tags':[]}))
+    exid=storage.add_export('/tmp/out.mp4',metadata_json=json.dumps({'titles':['Title'],'description':'desc','tags':[],'made_for_kids':False}))
     response=client.post(f'/api/exports/{exid}/metadata',json={})
     assert response.status_code==201
     mid=response.json['id']
@@ -52,4 +52,5 @@ def test_queue_records_success_and_metadata(storage,settings,tmp_path,monkeypatc
     assert storage.get_job(jid).status=='done'
     assert storage.list_exports()[0]['path']==str(final)
     assert storage.get_latest_metadata('export',1)['approved'] is False
+    assert storage.list_artifacts(jid)[0]['kind'] == 'video'
     assert source.read_bytes()==b'original stays'
