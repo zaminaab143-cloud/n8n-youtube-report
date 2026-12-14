@@ -1,0 +1,336 @@
+{
+  "name": "Video Studio",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Video Studio",
+        "formDescription": "Upload your finished video",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Video",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".mp4,.mov,.webm",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Niche",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Language",
+              "placeholder": "English",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "video-form",
+      "name": "Video form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "video-studio-form"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/upload/v1beta/files",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Goog-Upload-Protocol",
+              "value": "raw"
+            },
+            {
+              "name": "Content-Type",
+              "value": "={{ $binary.Video.mimeType }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "Video",
+        "options": {}
+      },
+      "id": "send-video",
+      "name": "Send video",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 20,
+        "unit": "seconds"
+      },
+      "id": "wait",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "webhookId": "video-studio-wait"
+    },
+    {
+      "parameters": {
+        "url": "=https://generativelanguage.googleapis.com/v1beta/{{ $('Send video').first().json.file.name }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "check-file",
+      "name": "Check file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "s",
+              "leftValue": "={{ $json.state }}",
+              "rightValue": "PROCESSING",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "ready?",
+      "name": "Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const f = $('Video form').first().json;\nconst file = $input.first().json;\nconst text = `You are a YouTube production team reviewing an unpublished faceless narrated video. Niche: ${f.Niche}. Reply in ${f.Language}.\nWatch and listen to the whole video. Act as a skeptical first-time viewer. Return only JSON with these keys:\ntitles (3 strings, under 70 characters, honest about the content), description (string), tags (array of up to 12 strings), pinned_comment (string),\npromise_check (string: does the video deliver what the first title promises, and how late),\nedits (array of {start_seconds, end_seconds, problem, fix} where a viewer would likely click away),\nfact_checks (array of strings: claims to verify before publishing),\nshorts (array of {start_seconds, end_seconds, hook} for self-contained moments under 60 seconds).\nYour retention points are predictions, not measured data. Do not invent facts.`;\nreturn [{ json: { body: { contents: [{ parts: [{ file_data: { mime_type: file.mimeType, file_uri: file.uri } }, { text }] }], generationConfig: { responseMimeType: 'application/json' } } } }];"
+      },
+      "id": "build-prompt",
+      "name": "Build prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "id": "ask-gemini",
+      "name": "Ask Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = ($input.first().json.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');\nif (!raw) throw new Error('Gemini returned no answer. Try again or use a shorter video.');\nconst r = JSON.parse(raw.replace(/^```(json)?|```$/g, '').trim());\nconst esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));\nconst stamp = s => new Date(Math.max(0, Number(s) || 0) * 1000).toISOString().slice(11, 19);\nconst list = a => '<ul>' + (a || []).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';\nconst box = s => '<pre>' + esc(s) + '</pre>';\nconst edits = [...(r.edits || [])].sort((a, b) => a.start_seconds - b.start_seconds);\nconst html = '<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Upload pack</title><style>body{font-family:system-ui,sans-serif;max-width:800px;margin:auto;padding:16px;background:#fff;color:#111}pre{white-space:pre-wrap;border:1px solid #ccc;padding:10px;border-radius:8px}</style>'\n + '<h1>Upload pack</h1><p><a href=\"https://studio.youtube.com\">Open YouTube Studio</a>. Review everything before you publish.</p>'\n + '<h2>Titles</h2>' + (r.titles || []).map(box).join('') + '<h2>Description</h2>' + box(r.description) + '<h2>Tags</h2>' + box((r.tags || []).join(', ')) + '<h2>Pinned comment</h2>' + box(r.pinned_comment)\n + '<h2>Promise check</h2><p>' + esc(r.promise_check) + '</p><h2>Likely drop-off points (predictions)</h2>' + list(edits.map(e => stamp(e.start_seconds) + ' ' + e.problem + ' Fix: ' + e.fix))\n + '<h2>Check these facts</h2>' + list(r.fact_checks) + '<h2>Shorts ideas</h2>' + list((r.shorts || []).map(s => stamp(s.start_seconds) + ' to ' + stamp(s.end_seconds) + ': ' + s.hook));\nconst srt = edits.map((e, i) => { const a = Math.max(0, Number(e.start_seconds) || 0); const b = Math.max(a + 2, Number(e.end_seconds) || 0);\n  return (i + 1) + '\\n' + stamp(a) + ',000 --> ' + stamp(b) + ',000\\nEDIT: ' + e.fix + '\\n'; }).join('\\n');\nconst bin = (t, n, m) => this.helpers.prepareBinaryData(Buffer.from(t, 'utf8'), n, m);\nreturn [{ json: {}, binary: { report: await bin(html, 'upload-pack.html', 'text/html'), notes: await bin(srt, 'edit-notes.srt', 'application/x-subrip') } }];"
+      },
+      "id": "make-upload-pack",
+      "name": "Make upload pack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "compress",
+        "binaryPropertyName": "report,notes",
+        "fileName": "upload-pack.zip",
+        "binaryPropertyOutput": "data"
+      },
+      "id": "zip",
+      "name": "Zip",
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "returnBinary",
+        "completionTitle": "Your upload pack is ready",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "download",
+      "name": "Download",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        0
+      ],
+      "webhookId": "video-studio-done"
+    }
+  ],
+  "connections": {
+    "Video form": {
+      "main": [
+        [
+          {
+            "node": "Send video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send video": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Check file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check file": {
+      "main": [
+        [
+          {
+            "node": "Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready?": {
+      "main": [
+        [
+          {
+            "node": "Build prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build prompt": {
+      "main": [
+        [
+          {
+            "node": "Ask Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Gemini": {
+      "main": [
+        [
+          {
+            "node": "Make upload pack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make upload pack": {
+      "main": [
+        [
+          {
+            "node": "Zip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zip": {
+      "main": [
+        [
+          {
+            "node": "Download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
