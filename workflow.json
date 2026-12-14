@@ -1,1 +1,273 @@
-{"name":"YouTube Channel Report","nodes":[{"parameters":{},"id":"start","name":"Run","type":"n8n-nodes-base.manualTrigger","typeVersion":1,"position":[0,0]},{"parameters":{"assignments":{"assignments":[{"id":"h","name":"handle","value":"@YouTube","type":"string"}]},"options":{}},"id":"handle","name":"Your channel","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[220,0]},{"parameters":{"url":"https://www.googleapis.com/youtube/v3/channels","authentication":"genericCredentialType","genericAuthType":"httpQueryAuth","sendQuery":true,"queryParameters":{"parameters":[{"name":"part","value":"snippet,statistics,contentDetails"},{"name":"forHandle","value":"={{ $json.handle }}"}]},"options":{}},"id":"get-channel","name":"Get channel","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[440,0]},{"parameters":{"url":"https://www.googleapis.com/youtube/v3/playlistItems","authentication":"genericCredentialType","genericAuthType":"httpQueryAuth","sendQuery":true,"queryParameters":{"parameters":[{"name":"part","value":"contentDetails"},{"name":"maxResults","value":"25"},{"name":"playlistId","value":"={{ $json.items[0].contentDetails.relatedPlaylists.uploads }}"}]},"options":{}},"id":"get-uploads","name":"Get uploads","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[660,0]},{"parameters":{"url":"https://www.googleapis.com/youtube/v3/videos","authentication":"genericCredentialType","genericAuthType":"httpQueryAuth","sendQuery":true,"queryParameters":{"parameters":[{"name":"part","value":"snippet,statistics"},{"name":"id","value":"={{ $json.items.map(i => i.contentDetails.videoId).join(',') }}"}]},"options":{}},"id":"get-video-stats","name":"Get video stats","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[880,0]},{"parameters":{"jsCode":"const ch = $('Get channel').first().json.items[0];\nconst videos = ($input.first().json.items || []).map(v => {\n  const s = v.statistics || {};\n  const views = Number(s.viewCount || 0);\n  const likes = Number(s.likeCount || 0);\n  const comments = Number(s.commentCount || 0);\n  return {\n    title: v.snippet.title,\n    published: v.snippet.publishedAt.slice(0, 10),\n    views, likes, comments,\n    engagement_percent: views ? Number(((likes + comments) / views * 100).toFixed(2)) : 0,\n    url: 'https://youtu.be/' + v.id\n  };\n});\nvideos.sort((a, b) => b.views - a.views);\nconst summary = {\n  channel: ch.snippet.title,\n  subscribers: Number(ch.statistics.subscriberCount || 0),\n  total_views: Number(ch.statistics.viewCount || 0),\n  total_videos: Number(ch.statistics.videoCount || 0),\n  recent_videos_checked: videos.length,\n  average_recent_views: videos.length ? Math.round(videos.reduce((t, v) => t + v.views, 0) / videos.length) : 0\n};\nreturn videos.map(v => ({ json: { ...summary, ...v } }));"},"id":"report","name":"Build report","type":"n8n-nodes-base.code","typeVersion":2,"position":[1100,0]}],"connections":{"Run":{"main":[[{"node":"Your channel","type":"main","index":0}]]},"Your channel":{"main":[[{"node":"Get channel","type":"main","index":0}]]},"Get channel":{"main":[[{"node":"Get uploads","type":"main","index":0}]]},"Get uploads":{"main":[[{"node":"Get video stats","type":"main","index":0}]]},"Get video stats":{"main":[[{"node":"Build report","type":"main","index":0}]]}},"settings":{}}
+{
+  "name": "YouTube Channel Report",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "YouTube Channel Report",
+        "formDescription": "Enter any public channel",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Channel",
+              "placeholder": "@YouTube",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "enter-channel",
+      "name": "Enter channel",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "yt-channel-report-form"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = String($input.first().json.Channel || '').trim();\nconst id = raw.match(/UC[\\w-]{22}/);\nif (id) return [{ json: { key: 'id', value: id[0] } }];\nlet h = raw.replace(/^(https?:\\/\\/)?(www\\.|m\\.)?youtube\\.com\\//i, '').split(/[/?#]/)[0].replace(/^@/, '');\nif (!h || /\\s/.test(h) || ['c','user','watch','shorts','channel'].includes(h.toLowerCase())) throw new Error('Enter a channel handle like @YouTube, a youtube.com/@name link, or a channel ID.');\nreturn [{ json: { key: 'forHandle', value: '@' + h } }];"
+      },
+      "id": "read-input",
+      "name": "Read input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/youtube/v3/channels",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "part",
+              "value": "snippet,statistics,contentDetails"
+            },
+            {
+              "name": "={{ $json.key }}",
+              "value": "={{ $json.value }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-channel",
+      "name": "Get channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const ch = ($input.first().json.items || [])[0];\nif (!ch) throw new Error('Channel not found. Check the spelling of the handle.');\nif (!Number(ch.statistics.videoCount)) throw new Error('This channel has no public videos yet.');\nreturn [{ json: { playlist: ch.contentDetails.relatedPlaylists.uploads } }];"
+      },
+      "id": "check-channel",
+      "name": "Check channel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/youtube/v3/playlistItems",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "part",
+              "value": "contentDetails"
+            },
+            {
+              "name": "maxResults",
+              "value": "50"
+            },
+            {
+              "name": "playlistId",
+              "value": "={{ $json.playlist }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-uploads",
+      "name": "Get uploads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/youtube/v3/videos",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "part",
+              "value": "snippet,statistics,contentDetails"
+            },
+            {
+              "name": "id",
+              "value": "={{ $json.items.map(i => i.contentDetails.videoId).join(',') }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-video-stats",
+      "name": "Get video stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "const ch = $('Get channel').first().json.items[0];\nconst now = Date.now();\nconst esc = s => String(s).replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c]));\nconst n = x => Number(x || 0).toLocaleString('en-US');\nconst days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];\nconst vids = ($input.first().json.items || []).map(v => {\n  const s = v.statistics || {}, views = Number(s.viewCount || 0);\n  const d = (v.contentDetails.duration || '').match(/(?:(\\d+)D)?T?(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?/) || [];\n  const seconds = (+d[1]||0)*86400 + (+d[2]||0)*3600 + (+d[3]||0)*60 + (+d[4]||0);\n  const date = new Date(v.snippet.publishedAt);\n  return { id: v.id, title: v.snippet.title, date: v.snippet.publishedAt.slice(0,10), day: days[date.getUTCDay()],\n    views, per_day: Math.round(views / Math.max(1, (now - date) / 86400000)),\n    engagement: views ? +(((+s.likeCount||0) + (+s.commentCount||0)) / views * 100).toFixed(2) : 0,\n    type: seconds && seconds <= 180 ? 'Short' : 'Long' };\n});\nif (!vids.length) throw new Error('No public videos could be read for this channel.');\nconst median = a => { const s = [...a].sort((x,y)=>x-y), m = s.length >> 1; return s.length % 2 ? s[m] : Math.round((s[m-1]+s[m])/2); };\nconst typical = median(vids.map(v => v.views));\nconst group = key => Object.entries(vids.reduce((g,v) => ((g[v[key]] = g[v[key]] || []).push(v.views), g), {}))\n  .map(([name,a]) => ({ name, count: a.length, typical: median(a) })).sort((a,b) => b.typical - a.typical);\nconst table = (head, rows) => '<div class=\"w\"><table><tr>' + head.map(h=>'<th>'+h+'</th>').join('') + '</tr>' + rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('') + '</table></div>';\nconst list = arr => table(['Video','Type','Date','Views','Views/day','Engagement'], arr.map(v => ['<a href=\"https://youtu.be/'+v.id+'\">'+esc(v.title)+'</a>', v.type, v.date, n(v.views), n(v.per_day), v.engagement+'%']));\nconst sorted = [...vids].sort((a,b) => b.views - a.views);\nconst stats = [['Subscribers', ch.statistics.hiddenSubscriberCount ? 'Hidden' : n(ch.statistics.subscriberCount)], ['Total views', n(ch.statistics.viewCount)], ['Videos', n(ch.statistics.videoCount)], ['Typical recent views', n(typical)]];\nconst html = '<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>YouTube report</title><style>body{font-family:system-ui,sans-serif;max-width:900px;margin:auto;padding:16px;color:#111;background:#fff}.c{display:inline-block;border:1px solid #ccc;border-radius:8px;padding:12px;margin:4px}.c b{display:block;font-size:22px}.w{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}</style>'\n  + '<h1>' + esc(ch.snippet.title) + '</h1>' + stats.map(([a,b]) => '<div class=\"c\">'+a+'<b>'+b+'</b></div>').join('')\n  + '<p>Based on the latest ' + vids.length + ' videos. Typical means median. Days are in UTC. Small groups can mislead, and newer videos have had less time to get views.</p>'\n  + '<h2>Shorts vs long videos</h2><p>Videos of 3 minutes or less are counted as Shorts (an estimate).</p>' + table(['Type','Videos','Typical views'], group('type').map(g=>[g.name,g.count,n(g.typical)]))\n  + '<h2>By publishing day</h2>' + table(['Day','Videos','Typical views'], group('day').map(g=>[g.name,g.count,n(g.typical)]))\n  + '<h2>Top 5</h2>' + list(sorted.slice(0,5)) + '<h2>Lowest 5</h2>' + list(sorted.slice(-5).reverse()) + '<h2>All recent videos</h2>' + list(vids);\nreturn [{ json: { channel: ch.snippet.title, typical_views: typical }, binary: { data: await this.helpers.prepareBinaryData(Buffer.from(html,'utf8'), 'youtube-report.html', 'text/html') } }];"
+      },
+      "id": "build-report",
+      "name": "Build report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "returnBinary",
+        "completionTitle": "Your report is ready",
+        "completionMessage": "The download should start automatically.",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "download-report",
+      "name": "Download report",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        1540,
+        0
+      ],
+      "webhookId": "yt-channel-report-done"
+    }
+  ],
+  "connections": {
+    "Enter channel": {
+      "main": [
+        [
+          {
+            "node": "Read input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read input": {
+      "main": [
+        [
+          {
+            "node": "Get channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get channel": {
+      "main": [
+        [
+          {
+            "node": "Check channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check channel": {
+      "main": [
+        [
+          {
+            "node": "Get uploads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get uploads": {
+      "main": [
+        [
+          {
+            "node": "Get video stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get video stats": {
+      "main": [
+        [
+          {
+            "node": "Build report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build report": {
+      "main": [
+        [
+          {
+            "node": "Download report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
