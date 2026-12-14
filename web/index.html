@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube Studio Core</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">▶</span>
+      <span>YouTube Studio <b>Core</b></span>
+    </div>
+    <nav id="nav">
+      <button data-view="dashboard" class="active">Dashboard</button>
+      <button data-view="library">Library</button>
+      <button data-view="editor">Shorts Editor</button>
+      <button data-view="captions">Captions</button>
+      <button data-view="metadata">Metadata</button>
+      <button data-view="queue">Queue</button>
+      <button data-view="exports">Exports</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+    <div class="status" id="status">connecting…</div>
+  </header>
+
+  <main id="main">
+    <!-- DASHBOARD -->
+    <section class="view" id="view-dashboard">
+      <h1>Dashboard</h1>
+      <div class="cards" id="dash-cards"></div>
+      <div class="panel">
+        <h3>Quick start</h3>
+        <ol class="steps">
+          <li>Import a long video from your disk (Library).</li>
+          <li>Auto-detect potential Shorts segments.</li>
+          <li>Tweak timestamps, then enqueue &amp; produce.</li>
+          <li>Edit captions &amp; metadata, then review &amp; export.</li>
+          <li>Approve &amp; schedule uploads in the YouTube panel.</li>
+        </ol>
+        <p class="muted">Everything runs locally. Nothing is published without your approval.</p>
+      </div>
+    </section>
+
+    <!-- LIBRARY -->
+    <section class="view hidden" id="view-library">
+      <h1>Video Library</h1>
+      <div class="toolbar">
+        <input id="import-path" placeholder="Full path to a video file, e.g. /home/me/clip.mp4" />
+        <button id="btn-import-path">Import by path</button>
+        <input type="file" id="import-file" accept="video/*" />
+        <button id="btn-import-file">Upload file</button>
+        <button id="btn-batch-selected">Batch selected videos</button>
+      </div>
+      <table class="grid" id="video-table">
+        <thead><tr><th>Select</th><th>ID</th><th>Title</th><th>Duration</th><th>Size</th><th>Actions</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <!-- SHORTS EDITOR -->
+    <section class="view hidden" id="view-editor">
+      <h1>Shorts Editor</h1>
+      <div class="toolbar">
+        <select id="editor-video"></select>
+        <button id="btn-detect">Auto-detect segments</button>
+      </div>
+      <table class="grid" id="segment-table">
+        <thead><tr><th>Label</th><th>Start</th><th>End</th><th>Dur</th><th>Action</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="panel">
+        <h3>Manual Short</h3>
+        <input id="man-start" type="number" step="0.1" placeholder="start (s)" />
+        <input id="man-end" type="number" step="0.1" placeholder="end (s)" />
+        <select id="man-layout">
+          <option value="blur">blur bg</option>
+          <option value="center">center crop</option>
+          <option value="pad">pad</option>
+          <option value="fill">fill</option>
+        </select>
+        <input id="man-music" placeholder="licensed/user-owned music path (optional)" />
+        <label><input id="man-music-rights" type="checkbox" /> I own or have permission to use this music</label>
+        <button id="btn-enqueue-manual">Enqueue Short job</button>
+        <span id="editor-msg" class="msg"></span>
+      </div>
+    </section>
+
+    <!-- CAPTIONS -->
+    <section class="view hidden" id="view-captions">
+      <h1>Caption Editor</h1>
+      <div class="toolbar">
+        <input id="cap-path" placeholder="Path to a produced Short .mp4" />
+        <select id="cap-style">
+          <option value="minimal">minimal</option>
+          <option value="bold">bold</option>
+          <option value="highlight">highlight</option>
+          <option value="neon">neon</option>
+          <option value="boxed">boxed</option>
+        </select>
+        <button id="btn-cap-generate">Transcribe &amp; build captions</button>
+      </div>
+      <textarea id="cap-srt" placeholder="Editable SRT appears here…" spellcheck="false"></textarea>
+      <div class="toolbar">
+        <button id="btn-cap-download">Download SRT</button>
+        <span class="muted">Highlighted words are wrapped automatically from the transcript.</span>
+      </div>
+    </section>
+
+    <!-- METADATA -->
+    <section class="view hidden" id="view-metadata">
+      <h1>Metadata Editor</h1>
+      <textarea id="meta-text" placeholder="Paste transcript or notes here…"></textarea>
+      <div class="toolbar">
+        <button id="btn-meta-generate">Generate draft</button>
+      </div>
+      <div id="meta-result" class="panel"></div>
+    </section>
+
+    <!-- QUEUE -->
+    <section class="view hidden" id="view-queue">
+      <h1>Production Queue</h1>
+      <div class="toolbar">
+        <button id="btn-run-all">Run all queued</button>
+        <span id="queue-stats" class="muted"></span>
+      </div>
+      <table class="grid" id="job-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Progress</th><th>Msg</th><th>Action</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <!-- EXPORTS -->
+    <section class="view hidden" id="view-exports">
+      <h1>Export Manager</h1>
+      <table class="grid" id="export-table">
+        <thead><tr><th>ID</th><th>Path</th><th>Style</th><th>Music</th><th>Download</th><th>Review</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="export-meta-editor" class="panel hidden">
+        <h3>Human review — metadata draft</h3>
+        <div class="field"><label>Title (editable)</label><input id="review-title" maxlength="100" /></div>
+        <div class="field"><label>Description</label><textarea id="review-description"></textarea></div>
+        <div class="field"><label>Tags (comma-separated)</label><input id="review-tags" /></div>
+        <div class="field"><label>Pinned comment</label><textarea id="review-comment"></textarea></div>
+        <div class="field"><label>Schedule time (optional ISO date/time)</label><input id="review-publish-at" placeholder="2026-12-20T12:00:00Z" /></div>
+        <p id="review-state" class="muted">Draft only. Save then explicitly approve before upload.</p>
+        <div class="toolbar"><button id="review-save">Save edits</button><button id="review-approve">Approve metadata</button><button id="review-upload">Upload as private / schedule</button></div>
+        <div class="field"><label>YouTube video ID (after upload)</label><input id="review-youtube-id" /></div>
+        <button id="review-upload-captions">Upload editable SRT captions</button>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view hidden" id="view-settings">
+      <h1>Settings</h1>
+      <div id="settings-content" class="panel"></div>
+      <p class="muted">Secrets live in your <code>.env</code> (gitignored). The app never commits credentials.</p>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>

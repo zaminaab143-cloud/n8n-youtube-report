@@ -1,0 +1,125 @@
+name: Stage 3 Video QA
+on:
+  workflow_dispatch:
+    inputs:
+      video_path:
+        description: Optional existing video path inside the checked-out workspace
+        required: false
+        type: string
+      drive_file_id:
+        description: Optional authorized Google Drive file ID (requires GDRIVE_SERVICE_JSON)
+        required: false
+        type: string
+      disclosure_reviewed:
+        description: Human reviewed synthetic-media disclosure requirements
+        required: true
+        type: boolean
+        default: false
+      transcriber:
+        description: whisper generates real local captions; mock is test-only and not speech recognition
+        required: true
+        type: choice
+        options: [whisper, mock, none]
+        default: whisper
+      thumbnail_path:
+        description: Optional authorized thumbnail image path inside the checked-out workspace
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install application and Google Drive client
+        run: python -m pip install -e '.[youtube,whisper]'
+      - name: Validate exactly one source
+        env:
+          VIDEO_PATH: ${{ inputs.video_path }}
+          DRIVE_FILE_ID: ${{ inputs.drive_file_id }}
+        run: |
+          if [ -n "$VIDEO_PATH" ] && [ -n "$DRIVE_FILE_ID" ]; then echo 'Provide video_path or drive_file_id, not both' >&2; exit 2; fi
+          if [ -z "$VIDEO_PATH" ] && [ -z "$DRIVE_FILE_ID" ]; then echo 'Provide a source video path or authorized Drive file ID' >&2; exit 2; fi
+      - name: Download authorized Drive video
+        if: ${{ inputs.drive_file_id != '' }}
+        env:
+          DRIVE_FILE_ID: ${{ inputs.drive_file_id }}
+          GDRIVE_SERVICE_JSON: ${{ secrets.GDRIVE_SERVICE_JSON }}
+        run: |
+          mkdir -p artifacts
+          python -m scripts.drive_download "$DRIVE_FILE_ID" --output artifacts/drive_source.mp4
+          echo "VIDEO_PATH=$GITHUB_WORKSPACE/artifacts/drive_source.mp4" >> "$GITHUB_ENV"
+      - name: Validate checked-out video path
+        if: ${{ inputs.video_path != '' }}
+        env:
+          VIDEO_PATH_INPUT: ${{ inputs.video_path }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          raw = os.environ['VIDEO_PATH_INPUT']
+          if '\n' in raw or '\r' in raw:
+              raise SystemExit('video_path contains forbidden line breaks')
+          path = Path(raw).expanduser().resolve()
+          if not path.is_relative_to(root) or not path.is_file():
+              raise SystemExit('video_path must be an existing file inside GITHUB_WORKSPACE')
+          print(f"VIDEO_PATH={path}", file=open(os.environ['GITHUB_ENV'], 'a'))
+          PY
+      - name: Validate optional thumbnail path
+        if: ${{ inputs.thumbnail_path != '' }}
+        env:
+          THUMBNAIL_PATH_INPUT: ${{ inputs.thumbnail_path }}
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          raw = os.environ['THUMBNAIL_PATH_INPUT']
+          if '\n' in raw or '\r' in raw:
+              raise SystemExit('thumbnail_path contains forbidden line breaks')
+          path = Path(raw).expanduser().resolve()
+          if not path.is_relative_to(root) or not path.is_file():
+              raise SystemExit('thumbnail_path must be an existing file inside GITHUB_WORKSPACE')
+          print(f"THUMBNAIL_PATH={path}", file=open(os.environ['GITHUB_ENV'], 'a'))
+          PY
+      - name: Run QA and caption generation
+        env:
+          DISCLOSURE_REVIEWED: ${{ inputs.disclosure_reviewed }}
+          TRANSCRIBER: ${{ inputs.transcriber }}
+          YTSC_WHISPER_MODEL: tiny
+        run: |
+          mkdir -p artifacts
+          if [ "$DISCLOSURE_REVIEWED" = "true" ]; then
+            python -m scripts.video_qa "$VIDEO_PATH" --report artifacts/qa_report.json --srt artifacts/captions.srt --transcriber "$TRANSCRIBER" --disclosure-reviewed
+          else
+            python -m scripts.video_qa "$VIDEO_PATH" --report artifacts/qa_report.json --srt artifacts/captions.srt --transcriber "$TRANSCRIBER"
+          fi
+          if [ -n "${THUMBNAIL_PATH:-}" ]; then
+            python -m scripts.thumbnail_sim "$THUMBNAIL_PATH" --preview artifacts/thumbnail_preview.png --report artifacts/thumbnail_report.json
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: video-qa-report
+          path: artifacts/
+          if-no-files-found: warn
+      - name: Send callback report when configured
+        if: always()
+        env:
+          CALLBACK_URL: ${{ secrets.YTSC_QA_CALLBACK_URL }}
+          CALLBACK_TOKEN: ${{ secrets.YTSC_CALLBACK_TOKEN }}
+        run: |
+          if [ -n "$CALLBACK_URL" ] && [ -f artifacts/qa_report.json ]; then
+            python -c 'import json,os,requests; p=json.load(open("artifacts/qa_report.json")); r=requests.post(os.environ["CALLBACK_URL"],json=p,headers={"Authorization":"Bearer "+os.environ["CALLBACK_TOKEN"]} if os.environ.get("CALLBACK_TOKEN") else {},timeout=20); r.raise_for_status()'
+          else
+            echo "No callback configured or report absent; uploaded artifact remains available."
+          fi

@@ -1,0 +1,28 @@
+# Core application
+Flask>=3.0
+python-dotenv>=1.0
+imageio-ffmpeg>=0.5
+requests>=2.31
+
+# Optional local transcription: pip install -e '.[whisper]'
+# faster-whisper>=1.0
+
+# Optional YouTube Data/Analytics APIs: pip install -e '.[youtube]'
+# google-api-python-client>=2.0
+# google-auth-oauthlib>=1.0
+# google-auth>=2.0
+
+# Optional media tools: pip install -e '.[media]'
+# yt-dlp is for lawful metadata/download use only; do not download/reuse others' work without rights.
+# opencv-python-headless>=4.9
+# Pillow>=10
+# auto-editor>=25
+
+# Optional voice synthesis: pip install -e '.[voice]'
+# edge-tts>=6.1
+# kokoro>=0.9
+
+# Tests: pip install -e '.[dev]'
+# pytest>=7
+# pytest-cov>=4
+# PyYAML>=6

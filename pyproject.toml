@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "youtube-studio-core"
+version = "0.1.0"
+description = "A free, open-source, end-to-end YouTube Shorts production studio: turn long videos into multiple captioned, metadata-ready Shorts."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [{ name = "YouTube Studio Core contributors" }]
+keywords = ["youtube", "shorts", "video", "ffmpeg", "automation", "captions", "whisper"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+    "Topic :: Multimedia :: Video",
+]
+dependencies = [
+    "Flask>=3.0",
+    "python-dotenv>=1.0",
+    "imageio-ffmpeg>=0.5",
+    "requests>=2.31",
+]
+
+[project.optional-dependencies]
+whisper = ["faster-whisper>=1.0"]
+youtube = [
+    "google-api-python-client>=2.0",
+    "google-auth-oauthlib>=1.0",
+    "google-auth>=2.0",
+]
+media = ["opencv-python-headless>=4.9", "Pillow>=10.0", "yt-dlp>=2024.1", "auto-editor>=25.0"]
+voice = ["edge-tts>=6.1", "soundfile>=0.12", "kokoro>=0.9"]
+dev = ["pytest>=7.0", "pytest-cov>=4.0", "PyYAML>=6.0"]
+
+[tool.setuptools.packages.find]
+include = ["ytsc*", "scripts*"]
+
+[project.scripts]
+ytsc = "ytsc.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/zaminreyaz265-creator/youtube-studio-core"
+Repository = "https://github.com/zaminreyaz265-creator/youtube-studio-core"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

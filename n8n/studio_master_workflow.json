@@ -1,0 +1,946 @@
+{
+  "name": "YouTube Studio Core \u2014 Master Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 10
+            }
+          ]
+        }
+      },
+      "id": "1a2b3c4d-0001-4000-8000-000000000001",
+      "name": "Stage 1 \u2014 Weekly intelligence schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1000,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "path": "youtube-studio/research-callback",
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0002-4000-8000-000000000002",
+      "name": "Stage 1 \u2014 Research results callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1000,
+        -150
+      ],
+      "webhookId": "1a2b3c4d-0002-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body ?? $json;\nif (!body || !['ok','needs_credentials','failed'].includes(body.status)) throw new Error('Research callback requires a recognized status');\nreturn [{json:{receivedAt:new Date().toISOString(), status:body.status, niche:body.niche ?? null, topics:body.topics ?? [], note:'Only public YouTube Data API metadata is accepted. Scores are sample-relative.'}}];"
+      },
+      "id": "1a2b3c4d-0003-4000-8000-000000000003",
+      "name": "Validate and retain research result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -730,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "1a2b3c4d-0004-4000-8000-000000000004",
+      "name": "Acknowledge research callback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -460,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "path": "youtube-studio/creative-approval",
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0005-4000-8000-000000000005",
+      "name": "Stage 2 \u2014 Human insight approval gate",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1000,
+        100
+      ],
+      "webhookId": "1a2b3c4d-0005-4000-8000-000000000005"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $json.body ?? $json;\nif (b.insight_approved !== true || typeof b.topic !== 'string' || !b.topic.trim()) return [{json:{approved:false, status:'rejected_or_incomplete', message:'Human insight approval and a topic are required before creative generation.'}}];\nreturn [{json:{approved:true, topic:b.topic.trim(), insight:b.insight ?? '', approvedBy:b.approved_by ?? 'not supplied', note:'Approval is for creative generation only; publishing still requires a separate explicit approval.'}}];"
+      },
+      "id": "1a2b3c4d-0006-4000-8000-000000000006",
+      "name": "Validate human insight approval",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -730,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.approved }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "1a2b3c4d-0007-4000-8000-000000000007",
+      "name": "Approved insight?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -480,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.YTSC_STUDIO_API_BASE_URL + '/api/story' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({topic:$json.topic, insight:$json.insight}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "1a2b3c4d-0008-4000-8000-000000000008",
+      "name": "Stage 2 \u2014 Generate five hooks and story draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -220,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "1a2b3c4d-0009-4000-8000-000000000009",
+      "name": "Return creative draft for review",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        40,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "1a2b3c4d-0010-4000-8000-000000000010",
+      "name": "Return approval requirement",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -220,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "path": "youtube-studio/video-qa-result",
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0011-4000-8000-000000000011",
+      "name": "Stage 3 \u2014 Video QA callback (from Actions)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        300,
+        -400
+      ],
+      "webhookId": "1a2b3c4d-0011-4000-8000-000000000011"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$json.body ?? $json;\nif (!b.video || !b.checks) throw new Error('QA callback missing video/checks');\nreturn [{json:{status:b.overall ?? 'review_required', video:b.video, checks:b.checks, audio_loudness:b.audio_loudness ?? null, publishAllowed:false, note:'QA does not authorize upload. Use a separate approval process.'}}];"
+      },
+      "id": "1a2b3c4d-0012-4000-8000-000000000012",
+      "name": "Validate QA report and block auto-publish",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "1a2b3c4d-0013-4000-8000-000000000013",
+      "name": "Return QA review report",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        820,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "path": "youtube-studio/publish-approval",
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0014-4000-8000-000000000014",
+      "name": "Stage 3 \u2014 Explicit publish approval request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        300,
+        -150
+      ],
+      "webhookId": "1a2b3c4d-0014-4000-8000-000000000014"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$json.body ?? $json;\nconst approved=b.publish_approved===true && typeof b.video_id==='string' && b.video_id.length>0;\nreturn [{json:{approved,video_id:b.video_id ?? null,requestedAction:approved?'approved_for_private_upload':'blocked',message:approved?'Explicit approval recorded. Upload remains a separate API action and starts private.':'No explicit publish approval; no upload may occur.'}}];"
+      },
+      "id": "1a2b3c4d-0015-4000-8000-000000000015",
+      "name": "Enforce publish approval",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "1a2b3c4d-0016-4000-8000-000000000016",
+      "name": "Return publish gate status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        820,
+        -150
+      ]
+    },
+    {
+      "parameters": {
+        "path": "youtube-studio/analytics-review",
+        "httpMethod": "POST",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0017-4000-8000-000000000017",
+      "name": "Stage 4 \u2014 Analytics review callback",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        300,
+        150
+      ],
+      "webhookId": "1a2b3c4d-0017-4000-8000-000000000017"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$json.body ?? $json;\nif (!Array.isArray(b.rows)) throw new Error('Supply actual YouTube Analytics rows; fabricated data is rejected');\nreturn [{json:{source:'provided_analytics_rows', rows:b.rows, reviewRequired:true, note:'Temporal association does not prove causation. Human approval required before memory updates.'}}];"
+      },
+      "id": "1a2b3c4d-0018-4000-8000-000000000018",
+      "name": "Check analytics input and require review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "1a2b3c4d-0019-4000-8000-000000000019",
+      "name": "Return analytics for human review",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        820,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "1a2b3c4d-0021-4000-8000-000000000021",
+      "name": "Stage 1 \u2014 Telegram trigger (attach Telegram credential)",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1000,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "fileCreated",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0022-4000-8000-000000000022",
+      "name": "Stage 3 \u2014 Google Drive new export trigger (attach Drive credential)",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -1000,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const f=$json;\nconst path=f.path ?? f.name;\nif (!path) throw new Error('Drive trigger must provide an authorized file path');\nreturn [{json:{video_path:path,workflow:'stage3_video_qa.yml',note:'Configure GitHub Actions dispatch credential before enabling.'}}];"
+      },
+      "id": "1a2b3c4d-0023-4000-8000-000000000023",
+      "name": "Stage 3 \u2014 Prepare QA dispatch request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -720,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 72,
+        "unit": "hours",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0024-4000-8000-000000000024",
+      "name": "Stage 4 \u2014 Wait 72 hours after publishing callback",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1080,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.YTSC_STUDIO_API_BASE_URL + '/api/youtube/analytics/' + $json.video_id + '?days=3' }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "1a2b3c4d-0025-4000-8000-000000000025",
+      "name": "Stage 4 \u2014 Fetch actual YouTube Analytics retention",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "path": "youtube-studio/published-event",
+        "httpMethod": "POST",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "1a2b3c4d-0026-4000-8000-000000000026",
+      "name": "Stage 4 \u2014 Published video event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        300,
+        400
+      ],
+      "webhookId": "1a2b3c4d-0026-4000-8000-000000000026"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b=$json.body ?? $json;\nif (!b.video_id || b.published !== true) throw new Error('Require a confirmed published event and YouTube video_id');\nreturn [{json:{video_id:String(b.video_id), transcript:b.transcript ?? null, published_at:b.published_at ?? new Date().toISOString()}}];"
+      },
+      "id": "1a2b3c4d-0027-4000-8000-000000000027",
+      "name": "Validate published event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r=$json;\nif (!Array.isArray(r.rows)) return [{json:{status:'analytics_unavailable_or_not_returned',video_id:r.video_id,reviewRequired:true,note:'No Analytics rows were supplied. Do not infer performance.'}}];\nreturn [{json:{status:r.available?'analytics_received':'analytics_empty',video_id:r.video_id,rows:r.rows,transcript:$('Validate published event').first().json.transcript,reviewRequired:true,causalityClaimed:false,note:'Review temporal alignments and only update style rules after human approval.'}}];"
+      },
+      "id": "1a2b3c4d-0028-4000-8000-000000000028",
+      "name": "Prepare cautious analytics review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.message ?? {};\nconst allowedIds=new Set([]); // Add only your Telegram numeric user ID before activation.\nconst userId=String(m.from?.id ?? '');\nif (!allowedIds.size) throw new Error('Configure the Telegram approver allowlist in this node before activation');\nif (!allowedIds.has(userId)) throw new Error('Telegram sender is not an approved reviewer');\nconst text=String(m.text ?? '');\nconst match=text.match(/^\\/insight-approve\\s+(.+)$/s);\nif (!match) return [{json:{insight_approved:false,topic:'',approved_by:userId,telegram_chat_id:m.chat?.id}}];\nreturn [{json:{insight_approved:true,topic:match[1].trim(),approved_by:userId,telegram_chat_id:m.chat?.id}}];"
+      },
+      "id": "1a2b3c4d-0029-4000-8000-000000000029",
+      "name": "Parse allowlisted Telegram insight approval",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -730,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={'https://api.github.com/repos/' + $env.YTSC_GITHUB_REPOSITORY + '/actions/workflows/stage1_intel.yml/dispatches'}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ref:($env.YTSC_GITHUB_REF || 'main'),inputs:{callback:'true'}}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "1a2b3c4d-0030-4000-8000-000000000030",
+      "name": "Stage 1 \u2014 GitHub Actions dispatch (configure Header Auth credential)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -720,
+        -400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.github.com/repos/{$env.YTSC_GITHUB_REPOSITORY}/actions/workflows/stage3_video_qa.yml/dispatches",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ref:($env.YTSC_GITHUB_REF || 'main'),inputs:{drive_file_id:($json.file_id || $json.id),disclosure_reviewed:'false'}}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "1a2b3c4d-0031-4000-8000-000000000031",
+      "name": "Stage 3 \u2014 GitHub QA workflow dispatch (configure Header Auth credential)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -200,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.insight_approved }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "1a2b3c4d-0032-4000-8000-000000000032",
+      "name": "Telegram approval valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -470,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.YTSC_STUDIO_API_BASE_URL + '/api/story' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({topic:$json.topic}) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "1a2b3c4d-0033-4000-8000-000000000033",
+      "name": "Generate story for Telegram reviewer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -210,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const story=$json;\nconst preview=String(story.script ?? '').slice(0,2800);\nconst chatId=$('Parse allowlisted Telegram insight approval').first().json.telegram_chat_id;\nreturn [{json:{chatId,text:`Draft only \u2014 review before production/publishing\\nTopic: ${story.topic}\\nEstimated seconds: ${story.estimated_duration_seconds}\\nHook options: ${JSON.stringify(story.hook_options?.map(h=>h.text) ?? [])}\\n\\nNarration preview:\\n${preview}`}}];"
+      },
+      "id": "1a2b3c4d-0034-4000-8000-000000000034",
+      "name": "Prepare Telegram creative review card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        40,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "id": "1a2b3c4d-0035-4000-8000-000000000035",
+      "name": "Telegram \u2014 send draft review card (attach credential)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        290,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.YTSC_TELEGRAM_APPROVER_CHAT_ID }}",
+        "text": "={{ `QA review required for ${$json.video?.path ?? \"video\"}. Status: ${$json.status}. Checks: ${JSON.stringify($json.checks).slice(0,2500)}. Nothing was published.` }}",
+        "additionalFields": {}
+      },
+      "id": "1a2b3c4d-0036-4000-8000-000000000036",
+      "name": "Telegram \u2014 notify reviewer of QA result (attach credential)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        820,
+        -600
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $env.YTSC_TELEGRAM_APPROVER_CHAT_ID }}",
+        "text": "={{ `Analytics review (hypotheses only) for video ${$json.video_id}. Rows received: ${$json.rows?.length ?? 0}. Review manually; correlation does not establish cause. Nothing is automatically added to style rules.` }}",
+        "additionalFields": {}
+      },
+      "id": "1a2b3c4d-0037-4000-8000-000000000037",
+      "name": "Telegram \u2014 notify after 72-hour Analytics review (attach credential)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1840,
+        -100
+      ]
+    }
+  ],
+  "connections": {
+    "Stage 1 \u2014 Research results callback": {
+      "main": [
+        [
+          {
+            "node": "Validate and retain research result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and retain research result": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge research callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 2 \u2014 Human insight approval gate": {
+      "main": [
+        [
+          {
+            "node": "Validate human insight approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate human insight approval": {
+      "main": [
+        [
+          {
+            "node": "Approved insight?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved insight?": {
+      "main": [
+        [
+          {
+            "node": "Stage 2 \u2014 Generate five hooks and story draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return approval requirement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 2 \u2014 Generate five hooks and story draft": {
+      "main": [
+        [
+          {
+            "node": "Return creative draft for review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 3 \u2014 Video QA callback (from Actions)": {
+      "main": [
+        [
+          {
+            "node": "Validate QA report and block auto-publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate QA report and block auto-publish": {
+      "main": [
+        [
+          {
+            "node": "Return QA review report",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram \u2014 notify reviewer of QA result (attach credential)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 3 \u2014 Explicit publish approval request": {
+      "main": [
+        [
+          {
+            "node": "Enforce publish approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enforce publish approval": {
+      "main": [
+        [
+          {
+            "node": "Return publish gate status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 4 \u2014 Analytics review callback": {
+      "main": [
+        [
+          {
+            "node": "Check analytics input and require review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check analytics input and require review": {
+      "main": [
+        [
+          {
+            "node": "Return analytics for human review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 1 \u2014 Weekly intelligence schedule": {
+      "main": [
+        [
+          {
+            "node": "Stage 1 \u2014 GitHub Actions dispatch (configure Header Auth credential)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 3 \u2014 Google Drive new export trigger (attach Drive credential)": {
+      "main": [
+        [
+          {
+            "node": "Stage 3 \u2014 Prepare QA dispatch request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 4 \u2014 Published video event": {
+      "main": [
+        [
+          {
+            "node": "Validate published event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate published event": {
+      "main": [
+        [
+          {
+            "node": "Stage 4 \u2014 Wait 72 hours after publishing callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 4 \u2014 Wait 72 hours after publishing callback": {
+      "main": [
+        [
+          {
+            "node": "Stage 4 \u2014 Fetch actual YouTube Analytics retention",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 4 \u2014 Fetch actual YouTube Analytics retention": {
+      "main": [
+        [
+          {
+            "node": "Prepare cautious analytics review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare cautious analytics review": {
+      "main": [
+        [
+          {
+            "node": "Telegram \u2014 notify after 72-hour Analytics review (attach credential)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse allowlisted Telegram insight approval": {
+      "main": [
+        [
+          {
+            "node": "Telegram approval valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 1 \u2014 GitHub Actions dispatch (configure Header Auth credential)": {
+      "main": []
+    },
+    "Stage 3 \u2014 Prepare QA dispatch request": {
+      "main": [
+        [
+          {
+            "node": "Stage 3 \u2014 GitHub QA workflow dispatch (configure Header Auth credential)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stage 3 \u2014 GitHub QA workflow dispatch (configure Header Auth credential)": {
+      "main": []
+    },
+    "Stage 1 \u2014 Telegram trigger (attach Telegram credential)": {
+      "main": [
+        [
+          {
+            "node": "Parse allowlisted Telegram insight approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram approval valid?": {
+      "main": [
+        [
+          {
+            "node": "Generate story for Telegram reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Generate story for Telegram reviewer": {
+      "main": [
+        [
+          {
+            "node": "Prepare Telegram creative review card",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Telegram creative review card": {
+      "main": [
+        [
+          {
+            "node": "Telegram \u2014 send draft review card (attach credential)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram \u2014 send draft review card (attach credential)": {
+      "main": []
+    },
+    "Telegram \u2014 notify reviewer of QA result (attach credential)": {
+      "main": []
+    },
+    "Telegram \u2014 notify after 72-hour Analytics review (attach credential)": {
+      "main": []
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1a2b3c4d-9999-4000-8000-000000000099",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
