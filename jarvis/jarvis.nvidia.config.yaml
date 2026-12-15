@@ -1,0 +1,17 @@
+# JARVIS — Nvidia free API backend (NO credit card, NO local model)
+# Use this when you have no VPS/card. The phone/VPS only runs the lightweight
+# Hermes gateway; the LLM runs on Nvidia's free open-weight endpoints.
+# Get a free key at https://build.nvidia.com/ (no card) and set NVIDIA_API_KEY.
+model:
+  provider: custom
+  model: meta/llama-3.1-8b-instruct
+  base_url: https://integrate.api.nvidia.com/v1
+  api_key_env: NVIDIA_API_KEY
+platforms:
+  whatsapp:
+    allowed_users: ["919469900145"]
+cron:
+  catch_up_missed: true
+tool_loop_guardrails:
+  non_interactive_hard_stop_enabled: true
+protected_instruction_files: true
