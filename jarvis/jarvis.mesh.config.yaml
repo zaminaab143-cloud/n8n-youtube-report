@@ -1,0 +1,19 @@
+# JARVIS MESH — zero-card, always-on, future-proof config
+# Brain: Groq (primary) -> Nvidia -> Cloudflare -> Gemini (router.py)
+# Mouth: Meta Cloud API webhook (scale-to-zero, no ban) — hermes whatsapp-cloud
+# Ears: openWakeWord hey_jarvis (on-device) + Groq/Cloudflare Whisper
+# Body: Cloudflare Workers (edge, no sleep) + Render (gateway, pinged)
+model:
+  provider: custom
+  model: openai/gpt-oss-120b
+  base_url: https://api.groq.com/openai/v1
+  api_key_env: GROQ_API_KEY
+platforms:
+  whatsapp_cloud:
+    allowed_users: ["919469900145"]
+    verify_token_env: WHATSAPP_VERIFY_TOKEN
+cron:
+  catch_up_missed: true
+tool_loop_guardrails:
+  non_interactive_hard_stop_enabled: true
+protected_instruction_files: true
