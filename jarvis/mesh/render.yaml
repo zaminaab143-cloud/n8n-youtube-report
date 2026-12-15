@@ -1,0 +1,17 @@
+# JARVIS MESH — Render deploy config (free, no card, 750h/month)
+# Render → New Web Service → Build from GitHub → pick this repo.
+# Start command: bash jarvis/deploy-mesh.sh
+# Env vars: GROQ_API_KEY, NVIDIA_API_KEY, WHATSAPP_* (see MESH_DEPLOY.md)
+services:
+  - type: web
+    name: jarvis-mesh
+    runtime: python
+    buildCommand: pip install -q uv && bash jarvis/deploy-mesh.sh --build-only
+    startCommand: bash jarvis/deploy-mesh.sh
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
+      - key: GROQ_API_KEY
+        sync: false
+      - key: NVIDIA_API_KEY
+        sync: false

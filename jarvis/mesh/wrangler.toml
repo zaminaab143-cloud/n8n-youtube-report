@@ -1,0 +1,16 @@
+# JARVIS MESH — Cloudflare Worker deploy config (free, no card, no sleep)
+# Deploy: npx wrangler deploy (from jarvis/mesh/)
+name = "jarvis-mesh"
+main = "cloudflare-worker.js"
+compatibility_date = "2026-12-01"
+
+# Cron heartbeat: morning brief trigger (Cloudflare Cron Triggers, 5 free)
+[triggers]
+crons = ["0 8 * * *"]  # daily 08:00 UTC — wakes Render + triggers brief
+
+[vars]
+RENDER_URL = "https://YOUR-RENDER-SERVICE.onrender.com"
+
+# Secrets (set via: wrangler secret put <NAME>)
+# WHATSAPP_VERIFY_TOKEN, WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_ID,
+# GROQ_API_KEY, NVIDIA_API_KEY
