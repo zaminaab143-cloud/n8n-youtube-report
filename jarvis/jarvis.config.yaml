@@ -1,0 +1,67 @@
+# Hermes Agent — JARVIS / "Ultron-lite" autonomous config
+# Deployed to ~/.hermes/config.yaml by jarvis/deploy.sh.
+# All compute runs on a free cloud VPS; the phone only runs WhatsApp.
+_config_version: 59
+
+model:
+  default: "llama3.1:8b"          # bump to a larger model if the VPS has RAM
+  provider: "custom"              # Ollama's /v1 is OpenAI-compatible
+  base_url: "http://localhost:11434/v1"
+  api_key: "ollama"               # Ollama ignores the key; placeholder only
+
+terminal:
+  backend: "local"
+  cwd: "~/jarvis"
+  timeout: 600
+  lifetime_seconds: 600
+
+# Messaging gateway — run with: hermes gateway run  (deploy.sh installs it as a service)
+gateway:
+  api_port: 0
+
+# --- Autonomous identity -------------------------------------------------
+agent:
+  # SOUL.md (in the Hermes home) is the primary identity. This is the manual
+  # system prompt that reinforces it. Keep it short; SOUL.md carries the detail.
+  system_prompt: >-
+    You are JARVIS, a persistent autonomous personal agent. Follow ~/jarvis/SOUL.md
+    exactly. Owner = WhatsApp 919469900145. Be proactive but silent unless something
+    matters. Never take side-effecting actions without the owner's explicit WhatsApp
+    approval. Use your cron jobs, Gmail/Drive tools, and terminal to operate.
+
+personalities:
+  jarvis:
+    system_prompt: "You are JARVIS, the owner's autonomous chief of staff. See SOUL.md."
+    tone: "competent"
+
+# --- Phone channel: WhatsApp (personal account, QR-paired, no API key) ----
+platforms:
+  whatsapp:
+    # Only the owner can drive the agent. Digits only, with country code.
+    allowed_users: ["919469900145"]
+
+# --- Scheduled autonomous jobs (the "Ultron loop") -----------------------
+cron:
+  catch_up_missed: true           # run once on reboot for jobs missed while off
+
+# --- Safety: never let an unattended loop run wild ------------------------
+tool_loop_guardrails:
+  warnings_enabled: true
+  hard_stop_enabled: false
+  non_interactive_hard_stop_enabled: true
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+
+# Protect SOUL.md / AGENTS.md: editing them prompts the owner for approval.
+protected_instruction_files: true
+
+# Auto-shrink long conversations so memory stays within context.
+compression:
+  enabled: true
+  checkpoint_required: false

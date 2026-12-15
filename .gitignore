@@ -55,3 +55,6 @@ Thumbs.db
 # n8n local exports / data
 *.local.json
 .n8n/
+
+# Hermes clone (large, deployed on VPS - not committed)
+hermes-agent/

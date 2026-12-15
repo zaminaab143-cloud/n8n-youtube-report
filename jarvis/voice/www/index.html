@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>JARVIS — Voice</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; background:#0b0e14; color:#e6e6e6;
+         margin:0; padding:0; height:100vh; display:flex; flex-direction:column; }
+  header { padding:14px 18px; background:#11161f; border-bottom:1px solid #1d2530; }
+  header h1 { margin:0; font-size:18px; letter-spacing:1px; }
+  #status { font-size:13px; color:#8aa0b6; margin-top:4px; }
+  #log { flex:1; overflow:auto; padding:16px; }
+  .row { margin:10px 0; }
+  .you b { color:#5cc8ff; } .jarvis b { color:#7CFC9B; }
+  .you, .jarvis { line-height:1.5; }
+  #bar { padding:14px 18px; background:#11161f; border-top:1px solid #1d2530;
+         display:flex; gap:10px; align-items:center; }
+  #url { flex:1; background:#0b0e14; border:1px solid #1d2530; color:#e6e6e6;
+         padding:10px; border-radius:8px; }
+  button { background:#1f6feb; color:#fff; border:0; padding:12px 18px;
+           border-radius:10px; font-size:15px; font-weight:600; }
+  button.listening { background:#c0392b; animation:pulse 1.2s infinite; }
+  @keyframes pulse { 0%{opacity:1} 50%{opacity:.55} 100%{opacity:1} }
+</style>
+</head>
+<body>
+<header>
+  <h1>JARVIS</h1>
+  <div id="status">Idle. Tap mic or say “Hey JARVIS”.</div>
+</header>
+<div id="log"></div>
+<div id="bar">
+  <input id="url" value="" placeholder="https://<VPS_IP>:8000/voice" />
+  <button id="mic">🎙 Talk</button>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+const status = $('#status'), log = $('#log'), mic = $('#mic'), urlInput = $('#url');
+
+// Remember server URL
+urlInput.value = localStorage.getItem('jarvis_url') ||
+  (location.protocol+'//'+location.host+'/voice');
+urlInput.onchange = () => localStorage.setItem('jarvis_url', urlInput.value);
+
+function say(text){
+  if(!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1.02; u.pitch = 0.95;
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+function add(cls, who, text){
+  const d = document.createElement('div'); d.className = cls;
+  d.innerHTML = `<b>${who}:</b> ` + text.replace(/</g,'&lt;');
+  log.appendChild(d); log.scrollTop = log.scrollHeight;
+}
+function serverUrl(){ return urlInput.value.trim(); }
+
+let rec, chunks=[], streaming=false;
+async function recordOnce(){
+  if(streaming) return; streaming=true; mic.classList.add('listening');
+  status.textContent = 'Listening…';
+  const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  rec = new MediaRecorder(stream);
+  chunks=[];
+  rec.ondataavailable = e => chunks.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach(t=>t.stop());
+    const blob = new Blob(chunks, {type: rec.mimeType || 'audio/webm'});
+    await send(blob);
+    streaming=false; mic.classList.remove('listening');
+  };
+  rec.start();
+  setTimeout(()=>{ if(rec && rec.state==='recording') rec.stop(); }, 8000);
+}
+async function send(blob){
+  status.textContent = 'JARVIS is thinking…';
+  try{
+    const fd = new FormData(); fd.append('audio', blob, 'clip.webm');
+    const r = await fetch(serverUrl(), {method:'POST', body: fd});
+    const j = await r.json();
+    if(j.transcript) add('you','You', j.transcript);
+    if(j.reply){ add('jarvis','JARVIS', j.reply); say(j.reply); }
+    status.textContent = 'Idle. Tap mic or say “Hey JARVIS”.';
+  }catch(e){
+    status.textContent = 'Error: '+e.message+' (check server URL / port)';
+  }
+}
+mic.onclick = recordOnce;
+
+// Best-effort wake word via Web Speech API (Chrome/Edge Android). Falls back to the button.
+if('webkitSpeechRecognition' in window || 'SpeechRecognition' in window){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const recog = new SR(); recog.continuous = true; recog.interimResults = false;
+  recog.lang = 'en-US';
+  recog.onresult = e => {
+    const txt = e.results[e.results.length-1][0].transcript.toLowerCase();
+    if(txt.includes('jarvis') && !streaming){ status.textContent='Wake word!'; recordOnce(); }
+  };
+  recog.onerror = ()=>{}; recog.onend = ()=>{ try{recog.start();}catch(_){} };
+  try{ recog.start(); status.textContent='Listening for “Hey JARVIS”…'; }catch(_){}
+}
+</script>
+</body>
+</html>
